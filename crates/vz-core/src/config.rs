@@ -79,6 +79,9 @@ pub struct Config {
     pub warn_executables: bool,
     /// Domínios que nunca são baixados (inclui subdomínios).
     pub blocked_domains: Vec<String>,
+    /// Se o DNS do sistema não achar um site, perguntar a um DNS público por
+    /// HTTPS (Cloudflare, Google). Alguns provedores escondem domínios.
+    pub dns_fallback: bool,
     /// Folga exigida além do tamanho do pacote, em MB.
     pub disk_margin_mb: u64,
     pub notify_finished: bool,
@@ -112,6 +115,7 @@ impl Default for Config {
             duplicates: DuplicateAction::Keep,
             warn_executables: true,
             blocked_domains: Vec::new(),
+            dns_fallback: true,
             disk_margin_mb: 512,
             notify_finished: true,
             notify_failed: true,

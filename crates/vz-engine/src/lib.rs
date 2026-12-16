@@ -7,7 +7,7 @@
 pub mod plugins;
 pub mod resolve;
 
-use resolve::{name_from_url, Direct, Expanded, Resolver};
+use resolve::{name_from_url, Direct, Expanded, PluginError, Resolver};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -34,6 +34,9 @@ pub use vz_plugins;
 
 /// Motivo mostrado enquanto um link de lista é expandido.
 pub const EXPANDING: &str = "lendo a lista…";
+/// Começo do motivo de falha quando o link pede senha (definir a senha do
+/// pacote tenta esses links de novo).
+pub const PASSWORD_REASON: &str = "precisa de senha";
 
 /// Quantos níveis de lista dentro de lista são seguidos.
 const MAX_EXPAND_DEPTH: u8 = 3;
@@ -203,6 +206,7 @@ impl Engine {
             eprintln!("não foi possível recuperar downloads interrompidos: {e}");
         }
         let limiter = Arc::new(RateLimiter::new(cfg.speed_limit));
+        vz_net::dns::set_fallback(cfg.dns_fallback);
         let inner = Arc::new(Inner {
             db: Mutex::new(db),
             cfg: RwLock::new(cfg),
@@ -285,6 +289,7 @@ impl Engine {
             c.clone()
         };
         self.inner.dl.limiter().set_rate(cfg.speed_limit);
+        vz_net::dns::set_fallback(cfg.dns_fallback);
         if let Some(p) = &self.inner.cfg_path {
             cfg.save(p)?;
         }
@@ -441,6 +446,27 @@ impl Engine {
         }
         self.inner.wake.notify_one();
         Ok(())
+    }
+
+    /// Senha do pacote (vazia apaga). Links que falharam por falta de senha
+    /// voltam para a fila.
+    pub fn set_package_password(&self, package: PackageId, password: Option<&str>) -> Result<()> {
+        let retry: Vec<LinkId> = {
+            let db = self.inner.db.lock().unwrap();
+            db.set_package_password(package, password)?;
+            db.links()?
+                .into_iter()
+                .filter(|l| l.package == package)
+                .filter(|l| {
+                    matches!(&l.state, LinkState::Failed { reason } if reason.starts_with(PASSWORD_REASON))
+                })
+                .map(|l| l.id)
+                .collect()
+        };
+        if retry.is_empty() || password.is_none_or(|p| p.trim().is_empty()) {
+            return Ok(());
+        }
+        self.start(&retry)
     }
 
     /// "Baixar mesmo assim": recoloca na fila sem conferir o espaço livre.
@@ -840,6 +866,8 @@ enum Done {
     Paused,
     Cancelled,
     Failed(String),
+    /// O link pede senha (o pacote não tem, ou ela está errada).
+    NeedsPassword(String),
 }
 
 const MB: u64 = 1024 * 1024;
@@ -898,7 +926,8 @@ async fn process(inner: &Arc<Inner>, link: &Link, ctl: &Control, progress: &Arc<
     let resolver = inner.resolver.read().unwrap().clone();
     let res = match resolver.resolve(link).await {
         Ok(r) => r,
-        Err(e) => return Done::Failed(e),
+        Err(PluginError::NeedsPassword(m)) => return Done::NeedsPassword(m),
+        Err(e) => return Done::Failed(e.to_string()),
     };
     if let Some(d) = policy::blocked_by(&host_of(&res.url), &cfg.blocked_domains) {
         return Done::Failed(format!("o link leva a um domínio bloqueado ({d})"));
@@ -907,6 +936,14 @@ async fn process(inner: &Arc<Inner>, link: &Link, ctl: &Control, progress: &Arc<
         Ok(p) => p,
         Err(e) => return Done::Failed(e.to_string()),
     };
+    // O site mostrou a senha (ex.: do compactado): guarda no pacote.
+    if let (Some(pw), None) = (&res.password, &pkg.password) {
+        let _ = inner
+            .db
+            .lock()
+            .unwrap()
+            .set_package_password(pkg.id, Some(pw));
+    }
     let name = res.name.clone().unwrap_or_else(|| link.name.clone());
     let site_hash = res.hash.clone();
     let host_max = res.max_connections.unwrap_or(u8::MAX).max(1);
@@ -1002,6 +1039,31 @@ async fn process(inner: &Arc<Inner>, link: &Link, ctl: &Control, progress: &Arc<
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_default();
+    // Compactado com senha e o pacote ainda sem senha: pede ao usuário agora,
+    // não só na hora de extrair.
+    if vz_guard::archive::is_first_volume(&final_name) {
+        let path = final_path.clone();
+        let prot = tokio::task::spawn_blocking(move || vz_guard::archive::protection(&path))
+            .await
+            .unwrap_or(vz_guard::archive::Protection::Unknown);
+        if let vz_guard::archive::Protection::Encrypted(kind) = prot {
+            let has_password = inner
+                .db
+                .lock()
+                .unwrap()
+                .package(link.package)
+                .map(|p| p.password.is_some())
+                .unwrap_or(false);
+            if !has_password {
+                inner.bus.emit(Event::PasswordNeeded {
+                    package: link.package,
+                    file: final_name.clone(),
+                    archive: true,
+                    message: format!("{final_name} ({}) está protegido por senha", kind.label()),
+                });
+            }
+        }
+    }
     let duplicate_note = match existing_with_hash(inner, &sha, Some(&final_path)) {
         None => None,
         Some(dup) => match cfg.duplicates {
@@ -1153,6 +1215,21 @@ fn finish(
         }
         Done::Paused | Done::Cancelled => set_state(inner, id, LinkState::Paused)?,
         Done::Failed(reason) => set_state(inner, id, LinkState::Failed { reason })?,
+        Done::NeedsPassword(message) => {
+            set_state(
+                inner,
+                id,
+                LinkState::Failed {
+                    reason: format!("{PASSWORD_REASON}: {message}"),
+                },
+            )?;
+            inner.bus.emit(Event::PasswordNeeded {
+                package: link.package,
+                file: link.name.clone(),
+                archive: false,
+                message,
+            });
+        }
     }
     Ok(())
 }
@@ -1266,7 +1343,7 @@ fn apply_expansion(
     inner: &Arc<Inner>,
     list: &Link,
     intent: &ExpandIntent,
-    res: std::result::Result<Vec<Expanded>, String>,
+    res: std::result::Result<Vec<Expanded>, PluginError>,
 ) -> Result<()> {
     // O usuário pode ter removido a lista enquanto ela era lida.
     if inner.db.lock().unwrap().link(list.id).is_err() {
@@ -1283,7 +1360,31 @@ fn apply_expansion(
                 },
             )
         }
-        Err(reason) => return set_state(inner, list.id, LinkState::Failed { reason }),
+        Err(PluginError::NeedsPassword(message)) => {
+            set_state(
+                inner,
+                list.id,
+                LinkState::Failed {
+                    reason: format!("{PASSWORD_REASON}: {message}"),
+                },
+            )?;
+            inner.bus.emit(Event::PasswordNeeded {
+                package: list.package,
+                file: list.name.clone(),
+                archive: false,
+                message,
+            });
+            return Ok(());
+        }
+        Err(e) => {
+            return set_state(
+                inner,
+                list.id,
+                LinkState::Failed {
+                    reason: e.to_string(),
+                },
+            )
+        }
     };
     let cfg = inner.cfg.read().unwrap().clone();
     let state = if intent.start || cfg.autostart {
@@ -1297,7 +1398,8 @@ fn apply_expansion(
 
     // Agrupa por pacote, sem repetir URLs já na lista.
     let mut seen = HashSet::new();
-    let mut groups: Vec<(String, Vec<NewLink>)> = Vec::new();
+    // (pacote, senha, links)
+    let mut groups: Vec<(String, Option<String>, Vec<NewLink>)> = Vec::new();
     for it in items {
         let url = it.url.trim().to_string();
         if !seen.insert(url.clone()) || !db.links_with_url(&url)?.is_empty() {
@@ -1317,21 +1419,31 @@ fn apply_expansion(
             size: it.size,
             expected_hash: None,
         };
-        match groups.iter_mut().find(|(n, _)| *n == pkg) {
-            Some((_, v)) => v.push(new),
-            None => groups.push((pkg, vec![new])),
+        match groups.iter_mut().find(|(n, _, _)| *n == pkg) {
+            Some((_, pw, v)) => {
+                if pw.is_none() {
+                    pw.clone_from(&it.password);
+                }
+                v.push(new)
+            }
+            None => groups.push((pkg, it.password.clone(), vec![new])),
         }
     }
 
     let mut nested = Vec::new();
     let mut events = Vec::new();
-    for (name, new) in groups {
+    for (name, password, new) in groups {
         let pkg_id = if name == parent.name {
             parent.id
         } else {
             db.add_package(&name, &cfg.download_dir.join(sanitize(&name)))?
                 .id
         };
+        if let Some(pw) = password {
+            if db.package(pkg_id)?.password.is_none() {
+                db.set_package_password(pkg_id, Some(&pw))?;
+            }
+        }
         let added = db.add_links(pkg_id, &new, state.clone())?;
         for l in &added {
             if intent.depth + 1 < MAX_EXPAND_DEPTH && resolver.expands(&l.url) {

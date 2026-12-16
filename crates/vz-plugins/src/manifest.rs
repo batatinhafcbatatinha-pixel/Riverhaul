@@ -20,6 +20,7 @@ struct Raw {
     version: String,
     author: Option<String>,
     domains: Vec<String>,
+    #[serde(default)]
     patterns: Vec<String>,
     #[serde(default)]
     list_patterns: Vec<String>,

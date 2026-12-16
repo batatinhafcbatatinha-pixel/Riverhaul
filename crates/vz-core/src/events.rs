@@ -45,6 +45,16 @@ pub enum Event {
         need: u64,
         free: u64,
     },
+    /// Falta senha: o link pede (`archive: false`) ou o arquivo baixado é um
+    /// compactado protegido (`archive: true`). A interface pede a senha do
+    /// pacote.
+    PasswordNeeded {
+        package: PackageId,
+        /// Nome do arquivo ou do link.
+        file: String,
+        archive: bool,
+        message: String,
+    },
     /// Plugins recarregados (pasta `plugins/` mudou). `loaded`: "Nome versão";
     /// `errors`: "arquivo: erro" (a versão anterior continua ativa).
     PluginsChanged {

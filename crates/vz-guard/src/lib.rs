@@ -11,6 +11,7 @@
 //! Antes do download: [`space::check`] (espaço livre), duplicados por hash,
 //! domínios bloqueados e aviso para executáveis ([`policy`]).
 
+pub mod archive;
 pub mod av;
 pub mod dupes;
 pub mod hash;

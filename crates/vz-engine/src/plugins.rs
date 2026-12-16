@@ -1,6 +1,6 @@
 //! Liga o registro de plugins ([`vz_plugins::Registry`]) ao engine.
 
-use crate::resolve::{Direct, Expanded, Resolved, Resolver};
+use crate::resolve::{Direct, Expanded, PluginError, Resolved, Resolver};
 use async_trait::async_trait;
 use std::sync::Arc;
 use vz_core::model::Link;
@@ -19,11 +19,9 @@ impl PluginResolver {
 
 #[async_trait]
 impl Resolver for PluginResolver {
-    async fn resolve(&self, link: &Link) -> Result<Resolved, String> {
+    async fn resolve(&self, link: &Link) -> Result<Resolved, PluginError> {
         match self.reg.find(&link.url) {
-            Some(p) if p.manifest().matches(&link.url) => {
-                p.resolve(link).await.map_err(|e| e.to_string())
-            }
+            Some(p) if p.manifest().matches(&link.url) => p.resolve(link).await,
             _ => Direct.resolve(link).await,
         }
     }
@@ -42,10 +40,12 @@ impl Resolver for PluginResolver {
         self.reg.find(url).is_some_and(|p| p.expands(url))
     }
 
-    async fn expand(&self, link: &Link) -> Result<Vec<Expanded>, String> {
+    async fn expand(&self, link: &Link) -> Result<Vec<Expanded>, PluginError> {
         match self.reg.find(&link.url) {
-            Some(p) if p.expands(&link.url) => p.expand(link).await.map_err(|e| e.to_string()),
-            _ => Err("nenhum plugin expande este link".into()),
+            Some(p) if p.expands(&link.url) => p.expand(link).await,
+            _ => Err(PluginError::Failed(
+                "nenhum plugin expande este link".into(),
+            )),
         }
     }
 }

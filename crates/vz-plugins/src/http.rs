@@ -130,6 +130,11 @@ impl WebSession {
             .redirect(policy)
             .connect_timeout(Duration::from_secs(15))
             .timeout(Duration::from_secs(30))
+            .dns_resolver(if allow_local {
+                vz_net::dns::Resolver::new().shared()
+            } else {
+                vz_net::dns::Resolver::blocking_local().shared()
+            })
             .build()
             .map_err(|e| format!("não foi possível iniciar o HTTP: {e}"))?;
         *slot = Some(c.clone());

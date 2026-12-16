@@ -36,6 +36,9 @@ pub struct Resolved {
     pub max_connections: Option<u8>,
     /// Hash informado pelo site (conferido depois do download).
     pub hash: Option<Checksum>,
+    /// Senha que o site mostrou (ex.: do arquivo compactado). Vira a senha do
+    /// pacote, se ele ainda não tiver uma.
+    pub password: Option<String>,
 }
 
 /// Um item de uma lista expandida (pasta, galeria, post com vários arquivos).
@@ -46,6 +49,8 @@ pub struct Expanded {
     pub size: Option<u64>,
     /// Pacote sugerido (ex.: título da pasta). `None`: o da lista.
     pub package: Option<String>,
+    /// Senha do pacote, se o site informar.
+    pub password: Option<String>,
 }
 
 /// Erro de plugin, já em texto para o usuário.
@@ -57,6 +62,9 @@ pub enum PluginError {
     /// O plugin não carrega ou quebrou (erro de programação, tempo esgotado).
     #[error("plugin {plugin}: {message}")]
     Broken { plugin: String, message: String },
+    /// O link pede senha (ou a senha do pacote está errada).
+    #[error("{0}")]
+    NeedsPassword(String),
 }
 
 #[async_trait]

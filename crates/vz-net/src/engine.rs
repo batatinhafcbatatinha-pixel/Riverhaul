@@ -261,6 +261,7 @@ impl Downloader {
             .connect_timeout(Duration::from_secs(15))
             .read_timeout(Duration::from_secs(30))
             .pool_max_idle_per_host(32)
+            .dns_resolver(crate::dns::Resolver::new().shared())
             .build()
             .expect("cliente HTTP");
         Self {

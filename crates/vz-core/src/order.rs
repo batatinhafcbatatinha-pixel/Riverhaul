@@ -127,6 +127,7 @@ mod tests {
             position: id,
             added_at: added,
             expected_hash: None,
+            password: None,
         }
     }
 

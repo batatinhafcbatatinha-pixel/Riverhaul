@@ -4,11 +4,11 @@
 use async_trait::async_trait;
 use vz_core::model::Link;
 
-pub use vz_plugins::{Expanded, Resolved};
+pub use vz_plugins::{Expanded, PluginError, Resolved};
 
 #[async_trait]
 pub trait Resolver: Send + Sync {
-    async fn resolve(&self, link: &Link) -> Result<Resolved, String>;
+    async fn resolve(&self, link: &Link) -> Result<Resolved, PluginError>;
 
     /// O plugin reconhece esta URL (usado ao capturar a área de transferência).
     fn accepts(&self, _url: &str) -> bool {
@@ -25,8 +25,10 @@ pub trait Resolver: Send + Sync {
         false
     }
 
-    async fn expand(&self, _link: &Link) -> Result<Vec<Expanded>, String> {
-        Err("nenhum plugin expande este link".into())
+    async fn expand(&self, _link: &Link) -> Result<Vec<Expanded>, PluginError> {
+        Err(PluginError::Failed(
+            "nenhum plugin expande este link".into(),
+        ))
     }
 }
 
@@ -35,7 +37,7 @@ pub struct Direct;
 
 #[async_trait]
 impl Resolver for Direct {
-    async fn resolve(&self, link: &Link) -> Result<Resolved, String> {
+    async fn resolve(&self, link: &Link) -> Result<Resolved, PluginError> {
         Ok(Resolved {
             url: link.url.clone(),
             ..Resolved::default()

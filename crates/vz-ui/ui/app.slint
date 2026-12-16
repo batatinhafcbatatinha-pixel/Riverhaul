@@ -10,6 +10,7 @@ export { Theme, LinkRow, Settings, PluginRow }
 component AddDialog inherits Rectangle {
     in-out property <string> links;
     in-out property <string> package;
+    in-out property <string> password;
     in-out property <bool> start-now: true;
     in property <int> count;
     callback confirm();
@@ -21,7 +22,7 @@ component AddDialog inherits Rectangle {
     TouchArea { } // bloqueia cliques no fundo
 
     Rectangle {
-        width: 560px;
+        width: 600px;
         height: 380px;
         background: Theme.surface;
         border-radius: 6px;
@@ -49,8 +50,14 @@ component AddDialog inherits Rectangle {
             HorizontalLayout {
                 spacing: 8px;
                 LineEdit {
+                    horizontal-stretch: 2;
                     placeholder-text: "Nome do pacote (opcional: agrupa tudo junto)";
                     text <=> root.package;
+                }
+                LineEdit {
+                    horizontal-stretch: 1;
+                    placeholder-text: "Senha (opcional)";
+                    text <=> root.password;
                 }
                 CheckBox { text: "Iniciar já"; checked <=> root.start-now; }
             }
@@ -111,6 +118,54 @@ component SpaceDialog inherits Rectangle {
                 ToolButton { text: "Tentar de novo"; clicked => { root.retry(); } }
                 ToolButton { text: "Trocar pasta…"; clicked => { root.change-folder(); } }
                 ToolButton { text: "Baixar mesmo assim"; primary: true; clicked => { root.force(); } }
+            }
+        }
+    }
+}
+
+// Senha do pacote: pedida pelo link ou por um compactado protegido.
+component PasswordDialog inherits Rectangle {
+    in property <string> title;
+    in property <string> text;
+    in-out property <string> password;
+    callback save();
+    callback close();
+
+    background: #00000066;
+    init => { field.focus(); }
+    TouchArea { } // bloqueia cliques no fundo
+
+    Rectangle {
+        width: 520px;
+        height: box.preferred-height;
+        background: Theme.surface;
+        border-radius: 6px;
+        border-width: 1px;
+        border-color: Theme.border;
+        drop-shadow-blur: 24px;
+        drop-shadow-color: #00000040;
+
+        box := VerticalLayout {
+            padding: 20px;
+            spacing: 12px;
+            Text { text: root.title; color: Theme.text; font-size: 16px; font-weight: 600; wrap: word-wrap; }
+            Text { text: root.text; color: Theme.text; font-size: Theme.fs; wrap: word-wrap; }
+            Text {
+                text: "A senha vale para o pacote inteiro (todas as partes) e fica guardada para a extração. Senhas de fórum costumam estar no post, perto do link.";
+                color: Theme.muted;
+                font-size: Theme.fs-small;
+                wrap: word-wrap;
+            }
+            field := LineEdit {
+                placeholder-text: "Senha";
+                text <=> root.password;
+                accepted => { if root.password != "" { root.save(); } }
+            }
+            HorizontalLayout {
+                spacing: 8px;
+                Rectangle { horizontal-stretch: 1; }
+                ToolButton { text: "Depois"; clicked => { root.close(); } }
+                ToolButton { text: "Salvar senha"; primary: true; enabled: root.password != ""; clicked => { root.save(); } }
             }
         }
     }
@@ -183,6 +238,14 @@ export component AppWindow inherits Window {
     in-out property <bool> show-add;
     in-out property <string> add-text;
     in-out property <string> add-package;
+    in-out property <string> add-password;
+    in-out property <bool> show-password;
+    in property <string> password-title;
+    in property <string> password-text;
+    in-out property <string> password-value;
+    callback password-save();
+    callback password-close();
+    callback password-selected();
     in-out property <bool> add-start: true;
     in property <int> add-count;
     in-out property <string> toast;
@@ -227,6 +290,10 @@ export component AppWindow inherits Window {
             }
             if e.text == Key.Delete && root.page != 1 && root.has-selection {
                 root.remove-selected();
+                return accept;
+            }
+            if e.text == Key.Escape && root.show-password {
+                root.password-close();
                 return accept;
             }
             if e.text == Key.Escape && root.show-space {
@@ -294,6 +361,7 @@ export component AppWindow inherits Window {
                     start-selected => { root.start-selected(); }
                     pause-selected => { root.pause-selected(); }
                     remove-selected => { root.remove-selected(); }
+                    password-selected => { root.password-selected(); }
                     start-all => { root.start-all(); }
                     pause-all => { root.pause-all(); }
                     clear-finished => { root.clear-finished(); }
@@ -337,6 +405,7 @@ export component AppWindow inherits Window {
             height: parent.height;
             links <=> root.add-text;
             package <=> root.add-package;
+            password <=> root.add-password;
             start-now <=> root.add-start;
             count: root.add-count;
             text-changed(t) => { root.add-text-changed(t); }
@@ -352,6 +421,15 @@ export component AppWindow inherits Window {
             change-folder => { root.space-move(); keys.focus(); }
             force => { root.space-force(); keys.focus(); }
             close => { root.space-close(); keys.focus(); }
+        }
+        if root.show-password: PasswordDialog {
+            width: parent.width;
+            height: parent.height;
+            title: root.password-title;
+            text: root.password-text;
+            password <=> root.password-value;
+            save => { root.password-save(); keys.focus(); }
+            close => { root.password-close(); keys.focus(); }
         }
         if root.toast != "": Toast {
             x: parent.width - self.width - 16px;

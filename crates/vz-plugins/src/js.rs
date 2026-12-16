@@ -183,6 +183,11 @@ const PRELUDE: &str = r#"
       decode: (s) => vz.b64decode(asText(s)),
       encode: (s) => vz.b64encode(asText(s)),
     },
+    hash: {
+      sha256: (s) => vz.hash("sha256", asText(s)),
+      sha1: (s) => vz.hash("sha1", asText(s)),
+      md5: (s) => vz.hash("md5", asText(s)),
+    },
     storage: {
       get: (key) => JSON.parse(vz.storageGet(String(key))),
       set: (key, value) => vz.storageSet(String(key), value === undefined ? "null" : JSON.stringify(value)),
@@ -193,9 +198,17 @@ const PRELUDE: &str = r#"
     offline: (why) => {
       throw new Error("arquivo indisponível" + (why ? ": " + why : ""));
     },
+    needPassword: (why) => {
+      const e = new Error(why ? String(why) : "o link pede senha");
+      e.name = "VzPassword";
+      throw e;
+    },
   };
   Object.freeze(ctx);
   globalThis.__vzCtx = ctx;
+  // Como nos navegadores: strings "binárias" (um caractere por byte).
+  globalThis.atob = (s) => vz.atob(asText(s));
+  globalThis.btoa = (s) => vz.btoa(asText(s));
 })();
 "#;
 
@@ -224,6 +237,7 @@ struct ResolveObj {
     name: Option<String>,
     max_connections: Option<u8>,
     hash: Option<HashOut>,
+    password: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -232,6 +246,7 @@ enum ExpandOut {
     List(Vec<ExpandItem>),
     WithPackage {
         package: Option<String>,
+        password: Option<String>,
         items: Vec<ExpandItem>,
     },
 }
@@ -245,6 +260,7 @@ enum ExpandItem {
         name: Option<String>,
         size: Option<u64>,
         package: Option<String>,
+        password: Option<String>,
     },
 }
 
@@ -334,6 +350,7 @@ impl JsPlugin {
             "name": link.name,
             "host": link.host,
             "size": link.size,
+            "password": link.password,
         })
         .to_string();
         let id = self.manifest.id.clone();
@@ -383,10 +400,16 @@ impl JsPlugin {
                 "expand deve devolver uma lista de URLs ou de {{ url, name, size, package }} ({e})"
             ))
         })?;
-        let (package, items) = match parsed {
-            ExpandOut::List(items) => (None, items),
-            ExpandOut::WithPackage { package, items } => (package, items),
+        let (package, password, items) = match parsed {
+            ExpandOut::List(items) => (None, None, items),
+            ExpandOut::WithPackage {
+                package,
+                password,
+                items,
+            } => (package, password, items),
         };
+        let clean = |p: Option<String>| p.map(|p| p.trim().to_string()).filter(|p| !p.is_empty());
+        let password = clean(password);
         let mut out = Vec::new();
         for it in items {
             let e = match it {
@@ -399,11 +422,13 @@ impl JsPlugin {
                     name,
                     size,
                     package,
+                    password,
                 } => Expanded {
                     url,
                     name: name.filter(|n| !n.trim().is_empty()),
                     size,
                     package,
+                    password: clean(password),
                 },
             };
             if !(e.url.starts_with("http://") || e.url.starts_with("https://")) {
@@ -414,6 +439,7 @@ impl JsPlugin {
                     .package
                     .or_else(|| package.clone())
                     .filter(|p| !p.trim().is_empty()),
+                password: e.password.or_else(|| password.clone()),
                 ..e
             });
         }
@@ -443,6 +469,10 @@ impl JsPlugin {
                     algo: h.algo.to_ascii_lowercase(),
                     hex: h.hex.to_ascii_lowercase(),
                 }),
+                password: o
+                    .password
+                    .map(|p| p.trim().to_string())
+                    .filter(|p| !p.is_empty()),
             },
         };
         if !(r.url.starts_with("http://") || r.url.starts_with("https://")) {
@@ -499,12 +529,16 @@ impl HostPlugin for JsPlugin {
 struct JsFail {
     /// `Error` comum (o plugin avisou de um problema) ou bug (TypeError…).
     intentional: bool,
+    /// `ctx.needPassword(…)`.
+    password: bool,
     load: LoadError,
 }
 
 impl JsFail {
     fn into_plugin_error(self, id: &str) -> PluginError {
-        if self.intentional {
+        if self.password {
+            PluginError::NeedsPassword(self.load.message)
+        } else if self.intentional {
             PluginError::Failed(self.load.message)
         } else {
             PluginError::Broken {
@@ -601,9 +635,11 @@ fn describe(e: CaughtError<'_>, file: &str) -> JsFail {
             let name: String = ex.get("name").unwrap_or_else(|_| "Error".into());
             let message = ex.message().unwrap_or_default();
             let line = ex.stack().and_then(|s| line_in(&s, file));
-            let intentional = name == "Error";
+            let password = name == "VzPassword";
+            let intentional = name == "Error" || password;
             JsFail {
                 intentional,
+                password,
                 load: LoadError {
                     line: if intentional { None } else { line },
                     message: if intentional || message.is_empty() {
@@ -620,6 +656,7 @@ fn describe(e: CaughtError<'_>, file: &str) -> JsFail {
         }
         CaughtError::Value(v) => JsFail {
             intentional: true,
+            password: false,
             load: LoadError {
                 line: None,
                 message: v
@@ -630,6 +667,7 @@ fn describe(e: CaughtError<'_>, file: &str) -> JsFail {
         },
         CaughtError::Error(e) => JsFail {
             intentional: false,
+            password: false,
             load: LoadError {
                 line: None,
                 message: e.to_string(),
@@ -795,6 +833,53 @@ fn install_host<'js>(
         Function::new(ctx.clone(), |s: String| -> String {
             base64::engine::general_purpose::STANDARD.encode(s)
         })?,
+    )?;
+    vz.set(
+        "atob",
+        Function::new(
+            ctx.clone(),
+            |ctx: Ctx<'js>, s: String| -> rquickjs::Result<String> {
+                let t: String = s.chars().filter(|c| !c.is_ascii_whitespace()).collect();
+                base64::engine::general_purpose::STANDARD
+                    .decode(&t)
+                    .or_else(|_| {
+                        base64::engine::general_purpose::STANDARD_NO_PAD
+                            .decode(t.trim_end_matches('='))
+                    })
+                    .map(|b| b.into_iter().map(char::from).collect())
+                    .map_err(|_| throw(&ctx, "atob: base64 inválido"))
+            },
+        )?,
+    )?;
+    vz.set(
+        "btoa",
+        Function::new(
+            ctx.clone(),
+            |ctx: Ctx<'js>, s: String| -> rquickjs::Result<String> {
+                let bytes = s
+                    .chars()
+                    .map(|c| u8::try_from(u32::from(c)))
+                    .collect::<Result<Vec<u8>, _>>()
+                    .map_err(|_| throw(&ctx, "btoa: caractere fora de Latin-1"))?;
+                Ok(base64::engine::general_purpose::STANDARD.encode(bytes))
+            },
+        )?,
+    )?;
+    vz.set(
+        "hash",
+        Function::new(
+            ctx.clone(),
+            |ctx: Ctx<'js>, algo: String, s: String| -> rquickjs::Result<String> {
+                use sha2::Digest;
+                let hex = |b: &[u8]| b.iter().map(|x| format!("{x:02x}")).collect::<String>();
+                Ok(match algo.as_str() {
+                    "sha256" => hex(&sha2::Sha256::digest(s.as_bytes())),
+                    "sha1" => hex(&sha1::Sha1::digest(s.as_bytes())),
+                    "md5" => hex(&md5::Md5::digest(s.as_bytes())),
+                    _ => return Err(throw(&ctx, "hash: algoritmo desconhecido")),
+                })
+            },
+        )?,
     )?;
 
     {

@@ -149,6 +149,7 @@ export component DownloadsPage inherits Rectangle {
     callback start-selected();
     callback pause-selected();
     callback remove-selected();
+    callback password-selected();
     callback start-all();
     callback pause-all();
     callback clear-finished();
@@ -171,6 +172,7 @@ export component DownloadsPage inherits Rectangle {
             ToolButton { text: root.collector ? "Baixar selecionados" : "Iniciar"; enabled: root.has-selection; clicked => { root.start-selected(); } }
             if !root.collector: ToolButton { text: "Pausar"; enabled: root.has-selection; clicked => { root.pause-selected(); } }
             ToolButton { text: "Remover"; enabled: root.has-selection; clicked => { root.remove-selected(); } }
+            ToolButton { text: "Senha…"; enabled: root.has-selection; clicked => { root.password-selected(); } }
             Rectangle { width: 1px; background: Theme.border; }
             ToolButton { text: root.collector ? "Baixar todos" : "Retomar tudo"; enabled: root.total-count > 0; clicked => { root.start-all(); } }
             if !root.collector: ToolButton { text: "Pausar tudo"; clicked => { root.pause-all(); } }

@@ -6,6 +6,7 @@
 //! - número de conexões fixo ou automático (cresce enquanto a vazão sobe);
 //! - novas tentativas com espera crescente; erros permanentes param na hora.
 
+pub mod dns;
 mod engine;
 mod error;
 mod io;

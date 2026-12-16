@@ -68,10 +68,32 @@ async fn page(UrlPath((size, name)): UrlPath<(usize, String)>) -> Response {
         .unwrap()
 }
 
+/// `GET /zip/{senha|aberto}.zip`: zip mínimo com uma entrada, cifrada ou não.
+async fn zip(UrlPath(name): UrlPath<String>) -> Response {
+    let flags: u16 = if name.starts_with("senha") { 1 } else { 0 };
+    let (entry, data) = (b"a.txt", b"oi");
+    let mut z = Vec::new();
+    z.extend(b"PK\x03\x04");
+    z.extend(20u16.to_le_bytes());
+    z.extend(flags.to_le_bytes());
+    z.extend([0u8; 10]);
+    z.extend((data.len() as u32).to_le_bytes());
+    z.extend((data.len() as u32).to_le_bytes());
+    z.extend((entry.len() as u16).to_le_bytes());
+    z.extend(0u16.to_le_bytes());
+    z.extend(entry);
+    z.extend(data);
+    Response::builder()
+        .header(header::CONTENT_LENGTH, z.len())
+        .body(Body::from(z))
+        .unwrap()
+}
+
 async fn server() -> String {
     let app = Router::new()
         .route("/:size/:name", get(file))
-        .route("/page/:size/:name", get(page));
+        .route("/page/:size/:name", get(page))
+        .route("/zip/:name", get(zip));
     let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = l.local_addr().unwrap();
     tokio::spawn(async move { axum::serve(l, app).await.unwrap() });
@@ -743,4 +765,108 @@ async fn edited_plugin_is_used_without_restart() {
         .1[0];
     wait_until("concluir", || state(&e, id) == LinkState::Finished).await;
     assert!(dir.path().join("p").join("2-novo.bin").exists());
+}
+
+// ----------------------------------------------------------------------
+// Senhas
+// ----------------------------------------------------------------------
+
+const PASSWORD_PLUGIN: &str = r#"
+export const manifest = {
+  id: "cofre", version: "1", domains: ["127.0.0.1"],
+  patterns: ["http://127\\.0\\.0\\.1:\\d+/cofre/.+"],
+};
+export async function resolve(link, ctx) {
+  if (link.password !== "abc") ctx.needPassword(link.password ? "senha errada" : "o link pede senha");
+  return link.url.replace("/cofre/", "/300/");
+}
+"#;
+
+#[tokio::test(flavor = "multi_thread")]
+async fn link_password_is_asked_and_retried() {
+    let base = server().await;
+    let dir = tempfile::tempdir().unwrap();
+    let pdir = dir.path().join("plugins");
+    std::fs::create_dir_all(&pdir).unwrap();
+    std::fs::write(pdir.join("cofre.js"), PASSWORD_PLUGIN).unwrap();
+    let e = engine(dir.path(), |_| {});
+    e.enable_plugins_with(&pdir, plugin_env()).unwrap();
+    let mut rx = e.subscribe();
+    let r = e
+        .add_links(&[format!("{base}/cofre/c.bin")], Some("p"), true)
+        .unwrap();
+    let (pkg, id) = (r.packages[0].0, r.packages[0].1[0]);
+    wait_until("falha", || {
+        matches!(state(&e, id), LinkState::Failed { .. })
+    })
+    .await;
+    assert!(
+        reason(&e, id).starts_with(vz_engine::PASSWORD_REASON),
+        "{}",
+        reason(&e, id)
+    );
+    let mut asked = None;
+    while let Ok(ev) = rx.try_recv() {
+        if let Event::PasswordNeeded {
+            package,
+            archive,
+            message,
+            ..
+        } = ev
+        {
+            asked = Some((package, archive, message));
+        }
+    }
+    assert_eq!(asked, Some((pkg, false, "o link pede senha".to_string())));
+
+    // Senha errada: continua pedindo.
+    e.set_package_password(pkg, Some("xyz")).unwrap();
+    wait_until(
+        "falha de novo",
+        || matches!(state(&e, id), LinkState::Failed { reason } if reason.contains("senha errada")),
+    )
+    .await;
+    // Certa: baixa.
+    e.set_package_password(pkg, Some("abc")).unwrap();
+    wait_until("concluir", || state(&e, id) == LinkState::Finished).await;
+    assert_eq!(
+        std::fs::read(dir.path().join("p").join("c.bin")).unwrap(),
+        data(300, "c.bin")
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn encrypted_archive_asks_for_password() {
+    let base = server().await;
+    let dir = tempfile::tempdir().unwrap();
+    let e = engine(dir.path(), |_| {});
+    let mut rx = e.subscribe();
+    let r = e
+        .add_links(
+            &[
+                format!("{base}/zip/senha.zip"),
+                format!("{base}/zip/aberto.zip"),
+            ],
+            Some("p"),
+            true,
+        )
+        .unwrap();
+    let (pkg, ids) = (r.packages[0].0, r.packages[0].1.clone());
+    wait_until("concluir", || {
+        ids.iter().all(|&i| state(&e, i) == LinkState::Finished)
+    })
+    .await;
+    let mut asked = Vec::new();
+    while let Ok(ev) = rx.try_recv() {
+        if let Event::PasswordNeeded {
+            package,
+            file,
+            archive,
+            ..
+        } = ev
+        {
+            asked.push((package, file, archive));
+        }
+    }
+    assert_eq!(asked, [(pkg, "senha.zip".to_string(), true)]);
 }

@@ -18,7 +18,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use vz_engine::vz_core::config::{Connections, DuplicateAction, Theme as ThemeMode};
 use vz_engine::vz_core::events::{Event, NoticeLevel};
-use vz_engine::vz_core::model::{LinkId, LinkState};
+use vz_engine::vz_core::model::{LinkId, LinkState, PackageId};
 use vz_engine::vz_core::order::SortKey;
 use vz_engine::vz_guard::policy;
 use vz_engine::Engine;
@@ -28,6 +28,9 @@ slint::include_modules!();
 /// Downloads parados por falta de espaço, à espera de uma escolha no
 /// diálogo. Compartilhado com a tarefa que escuta o engine.
 type SpacePending = Arc<Mutex<Vec<LinkId>>>;
+
+/// Pacotes esperando senha: (pacote, título, texto). O primeiro está na tela.
+type PasswordQueue = Arc<Mutex<Vec<(PackageId, String, String)>>>;
 
 #[derive(Default)]
 struct UiState {
@@ -99,8 +102,10 @@ fn main() {
     ui.invoke_apply_theme(theme_index(cfg.theme));
 
     let space: SpacePending = Arc::default();
+    let passwords: PasswordQueue = Arc::default();
     wire_callbacks(&ui, &engine, &st, &rows);
     wire_space_dialog(&ui, &engine, &space);
+    wire_password_dialog(&ui, &engine, &st, &passwords);
     show_plugins(&ui, &engine);
     {
         let dir = dir.join("plugins");
@@ -109,7 +114,7 @@ fn main() {
             open_folder(&dir);
         });
     }
-    forward_events(&rt, events, &engine, ui.as_weak(), space);
+    forward_events(&rt, events, &engine, ui.as_weak(), space, passwords);
 
     let refresh_timer = Timer::default();
     {
@@ -211,6 +216,13 @@ fn wire_callbacks(
                 engine.add_links(&urls, pkg.as_deref(), ui.get_add_start()),
             ) {
                 ui.set_show_add(false);
+                let pw = ui.get_add_password().trim().to_string();
+                if !pw.is_empty() {
+                    for (p, _) in &r.packages {
+                        report(&ui, engine.set_package_password(*p, Some(&pw)));
+                    }
+                    ui.set_add_password("".into());
+                }
                 let to = if ui.get_add_start() || engine.config().autostart {
                     "a fila"
                 } else {
@@ -446,6 +458,7 @@ fn wire_callbacks(
                 };
                 c.warn_executables = s.warn_executables;
                 c.blocked_domains = policy::parse_domains(&s.blocked_domains);
+                c.dns_fallback = s.dns_fallback;
                 c.notify_finished = s.notify_finished;
                 c.notify_failed = s.notify_failed;
             });
@@ -542,6 +555,115 @@ fn wire_space_dialog(ui: &AppWindow, engine: &Engine, space: &SpacePending) {
     }
 }
 
+fn package_name(engine: &Engine, id: PackageId) -> String {
+    engine
+        .packages()
+        .ok()
+        .and_then(|ps| ps.into_iter().find(|p| p.id == id))
+        .map(|p| p.name)
+        .unwrap_or_default()
+}
+
+/// Põe o pacote na fila de senhas e mostra o diálogo se ele estiver fechado.
+/// Pode ser chamada de fora da thread da interface.
+fn ask_password(
+    ui: &slint::Weak<AppWindow>,
+    queue: &PasswordQueue,
+    package: PackageId,
+    title: String,
+    text: String,
+) {
+    {
+        let mut q = queue.lock().unwrap();
+        if q.iter().any(|(p, _, _)| *p == package) {
+            return;
+        }
+        q.push((package, title, text));
+    }
+    let (ui, queue) = (ui.clone(), queue.clone());
+    let _ = slint::invoke_from_event_loop(move || {
+        if let Some(ui) = ui.upgrade() {
+            if !ui.get_show_password() {
+                show_next_password(&ui, &queue);
+            }
+        }
+    });
+}
+
+fn show_next_password(ui: &AppWindow, queue: &PasswordQueue) {
+    let q = queue.lock().unwrap();
+    match q.first() {
+        Some((_, title, text)) => {
+            ui.set_password_title(title.as_str().into());
+            ui.set_password_text(text.as_str().into());
+            ui.set_password_value("".into());
+            ui.set_show_password(true);
+        }
+        None => ui.set_show_password(false),
+    }
+}
+
+fn wire_password_dialog(
+    ui: &AppWindow,
+    engine: &Engine,
+    st: &Rc<RefCell<UiState>>,
+    queue: &PasswordQueue,
+) {
+    {
+        let (w, engine, queue) = (ui.as_weak(), engine.clone(), queue.clone());
+        ui.on_password_save(move || {
+            let Some(ui) = w.upgrade() else { return };
+            let pw = ui.get_password_value().trim().to_string();
+            let first = queue.lock().unwrap().first().map(|(p, _, _)| *p);
+            if let (Some(pkg), false) = (first, pw.is_empty()) {
+                if report(&ui, engine.set_package_password(pkg, Some(&pw))).is_some() {
+                    toast(
+                        &ui,
+                        format!("Senha salva para {}", package_name(&engine, pkg)),
+                        false,
+                    );
+                }
+            }
+            if !queue.lock().unwrap().is_empty() {
+                queue.lock().unwrap().remove(0);
+            }
+            show_next_password(&ui, &queue);
+        });
+    }
+    {
+        let (w, queue) = (ui.as_weak(), queue.clone());
+        ui.on_password_close(move || {
+            let Some(ui) = w.upgrade() else { return };
+            if !queue.lock().unwrap().is_empty() {
+                queue.lock().unwrap().remove(0);
+            }
+            show_next_password(&ui, &queue);
+        });
+    }
+    {
+        let (w, engine, st, queue) = (ui.as_weak(), engine.clone(), st.clone(), queue.clone());
+        ui.on_password_selected(move || {
+            let Some(ui) = w.upgrade() else { return };
+            let mut packages = Vec::new();
+            for id in selected_ids(&st) {
+                if let Ok(l) = engine.link(id) {
+                    if !packages.contains(&l.package) {
+                        packages.push(l.package);
+                    }
+                }
+            }
+            let all = engine.packages().unwrap_or_default();
+            for pkg in packages {
+                let Some(p) = all.iter().find(|p| p.id == pkg) else {
+                    continue;
+                };
+                let (title, text) = view::password_edit_texts(&p.name, p.password.is_some());
+                ask_password(&ui.as_weak(), &queue, pkg, title, text);
+            }
+        });
+    }
+}
+
 /// Lista de plugins e erros nas Configurações.
 fn show_plugins(ui: &AppWindow, engine: &Engine) {
     let (list, errors) = engine.plugins();
@@ -598,6 +720,7 @@ fn forward_events(
     engine: &Engine,
     ui: slint::Weak<AppWindow>,
     space: SpacePending,
+    passwords: PasswordQueue,
 ) {
     let engine = engine.clone();
     rt.spawn(async move {
@@ -649,6 +772,22 @@ fn forward_events(
                     });
                     None
                 }
+                Event::PasswordNeeded {
+                    package,
+                    file,
+                    archive,
+                    message,
+                } => {
+                    let pkg_name = package_name(&engine, package);
+                    let (title, text) = view::password_texts(&pkg_name, &file, archive, &message);
+                    ask_password(&ui, &passwords, package, title, text);
+                    None
+                }
+                // O pedido de senha já aparece no diálogo.
+                Event::StateChanged {
+                    state: LinkState::Failed { reason },
+                    ..
+                } if reason.starts_with(vz_engine::PASSWORD_REASON) => None,
                 // Falta de espaço já aparece no diálogo.
                 Event::StateChanged {
                     link,

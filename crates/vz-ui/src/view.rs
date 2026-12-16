@@ -121,6 +121,33 @@ pub fn space_text(name: &str, pending: usize, need: u64, free: u64, dir: &Path) 
     )
 }
 
+/// Título e texto do pedido de senha (vindo do link ou de um compactado).
+pub fn password_texts(package: &str, file: &str, archive: bool, message: &str) -> (String, String) {
+    if archive {
+        (
+            "Arquivo com senha".into(),
+            format!("{message}. Informe a senha do pacote «{package}» para poder extrair."),
+        )
+    } else {
+        (
+            "O link pede senha".into(),
+            format!("{file}: {message}. Com a senha, o download tenta de novo sozinho."),
+        )
+    }
+}
+
+/// Título e texto ao definir a senha de um pacote pela barra de ferramentas.
+pub fn password_edit_texts(package: &str, has: bool) -> (String, String) {
+    (
+        format!("Senha do pacote «{package}»"),
+        if has {
+            "O pacote já tem uma senha; a nova substitui a anterior.".into()
+        } else {
+            "Para links protegidos e arquivos compactados com senha.".into()
+        },
+    )
+}
+
 pub fn plugin_row(p: &vz_engine::vz_plugins::PluginInfo) -> PluginRow {
     use vz_engine::vz_plugins::Source;
     PluginRow {
@@ -210,6 +237,7 @@ pub fn settings_from(c: &Config) -> Settings {
         },
         warn_executables: c.warn_executables,
         blocked_domains: c.blocked_domains.join(", ").into(),
+        dns_fallback: c.dns_fallback,
         notify_finished: c.notify_finished,
         notify_failed: c.notify_failed,
     }

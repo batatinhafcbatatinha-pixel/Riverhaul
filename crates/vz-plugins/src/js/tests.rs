@@ -106,6 +106,7 @@ pub(crate) fn link(url: &str) -> Link {
         position: 0,
         added_at: 0,
         expected_hash: None,
+        password: None,
     }
 }
 
@@ -386,4 +387,65 @@ fn expand_lists_with_package() {
     let bad = src.replace("export async function expand", "async function expand");
     let e = JsPlugin::load("g.js", &bad, env_with(Fake::default())).unwrap_err();
     assert!(e.message.contains("expand"), "{e}");
+}
+
+#[test]
+fn binary_strings_hashes_and_password() {
+    // XOR com chave, como o Bunkr faz com a URL final.
+    let mut l = link("https://t.com/x");
+    l.password = Some("abc".into());
+    let src = format!(
+        "{HEAD}{}",
+        r#"export async function resolve(link, ctx) {
+            const key = "K";
+            const enc = btoa(Array.from("https://cdn.t.com/a.zip")
+              .map((c) => String.fromCharCode(c.charCodeAt(0) ^ key.charCodeAt(0))).join(""));
+            const dec = Array.from(atob(enc))
+              .map((c) => String.fromCharCode(c.charCodeAt(0) ^ key.charCodeAt(0))).join("");
+            const bin = atob("/wA=");
+            return {
+              url: dec,
+              name: bin.charCodeAt(0) + "-" + bin.length + "-" + ctx.hash.sha256("abc").slice(0, 8)
+                + "-" + ctx.hash.md5("") + "-" + link.password,
+              password: " senha do post ",
+            };
+        }"#
+    );
+    let p = JsPlugin::load("t.js", &src, env_with(Fake::default())).unwrap();
+    let r = p.resolve_blocking(&l).unwrap();
+    assert_eq!(r.url, "https://cdn.t.com/a.zip");
+    assert_eq!(
+        r.name.as_deref(),
+        Some("255-2-ba7816bf-d41d8cd98f00b204e9800998ecf8427e-abc")
+    );
+    assert_eq!(r.password.as_deref(), Some("senha do post"));
+}
+
+#[test]
+fn need_password_is_its_own_error() {
+    let e = run(
+        r#"export async function resolve(link, ctx) {
+            if (!link.password) ctx.needPassword("este link pede senha");
+            return link.url;
+        }"#,
+        Fake::default(),
+        "https://t.com/a",
+    )
+    .unwrap_err();
+    assert_eq!(e, PluginError::NeedsPassword("este link pede senha".into()));
+}
+
+#[test]
+fn expand_passes_password_to_items() {
+    let src = r#"export const manifest = { id: "g", version: "1", domains: ["g.com"],
+      listPatterns: ["https?://g\\.com/a/.+"] };
+    export async function expand(link, ctx) {
+      return { package: "Álbum", password: "x1", items: [
+        "https://g.com/f/1", { url: "https://g.com/f/2", password: "outra" } ] };
+    }"#;
+    let p = JsPlugin::load("g.js", src, env_with(Fake::default())).unwrap();
+    let items = p.expand_blocking(&link("https://g.com/a/1")).unwrap();
+    assert_eq!(items[0].password.as_deref(), Some("x1"));
+    assert_eq!(items[1].password.as_deref(), Some("outra"));
+    assert_eq!(items[0].package.as_deref(), Some("Álbum"));
 }

@@ -166,6 +166,10 @@ pub struct Link {
     /// Momento em que entrou no programa (Unix, segundos).
     pub added_at: i64,
     pub expected_hash: Option<Checksum>,
+    /// Senha do pacote (para o site ou para o arquivo compactado). Vem do
+    /// pacote; não é gravada no link.
+    #[serde(default, skip_serializing)]
+    pub password: Option<String>,
 }
 
 impl Link {
@@ -194,6 +198,8 @@ pub struct Package {
     pub added_at: i64,
     /// Extrair ao terminar (None = seguir configuração global).
     pub extract: Option<bool>,
+    /// Senha do pacote: link protegido por senha ou arquivo compactado com senha.
+    pub password: Option<String>,
 }
 
 /// Host de uma URL, sem `www.` e em minúsculas. Não valida a URL a fundo.
@@ -263,6 +269,7 @@ mod tests {
             position: 0,
             added_at: 0,
             expected_hash: None,
+            password: None,
         };
         assert_eq!(l.remaining(), Some(150));
         assert_eq!(l.progress(), Some(0.25));

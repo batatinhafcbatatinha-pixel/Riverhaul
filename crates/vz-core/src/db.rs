@@ -62,6 +62,8 @@ const MIGRATIONS: &[&str] = &[
     );
     CREATE INDEX host_stats_host ON host_stats(host, premium, at);
     "#,
+    // v2: senha do pacote
+    "ALTER TABLE packages ADD COLUMN password TEXT;",
 ];
 
 pub fn now() -> i64 {
@@ -97,7 +99,10 @@ pub struct Db {
 }
 
 const LINK_COLS: &str = "id, package_id, url, host, name, size, done, state, reason, priority, \
-                         position, added_at, hash_algo, hash_hex";
+                         position, added_at, hash_algo, hash_hex, \
+                         (SELECT password FROM packages WHERE packages.id = links.package_id)";
+
+const PACKAGE_COLS: &str = "id, name, dest, priority, position, added_at, extract, password";
 
 fn link_from_row(r: &Row) -> rusqlite::Result<Link> {
     let algo: Option<String> = r.get(12)?;
@@ -116,6 +121,7 @@ fn link_from_row(r: &Row) -> rusqlite::Result<Link> {
         position: r.get(10)?,
         added_at: r.get(11)?,
         expected_hash: algo.zip(hex).map(|(algo, hex)| Checksum { algo, hex }),
+        password: r.get(14)?,
     })
 }
 
@@ -128,6 +134,7 @@ fn package_from_row(r: &Row) -> rusqlite::Result<Package> {
         position: r.get(4)?,
         added_at: r.get(5)?,
         extract: r.get::<_, Option<bool>>(6)?,
+        password: r.get(7)?,
     })
 }
 
@@ -192,8 +199,7 @@ impl Db {
     pub fn package(&self, id: PackageId) -> Result<Package> {
         self.conn
             .query_row(
-                "SELECT id, name, dest, priority, position, added_at, extract \
-                 FROM packages WHERE id = ?1",
+                &format!("SELECT {PACKAGE_COLS} FROM packages WHERE id = ?1"),
                 [id.0],
                 package_from_row,
             )
@@ -202,12 +208,24 @@ impl Db {
     }
 
     pub fn packages(&self) -> Result<Vec<Package>> {
-        let mut st = self.conn.prepare(
-            "SELECT id, name, dest, priority, position, added_at, extract \
-             FROM packages ORDER BY position, id",
-        )?;
+        let mut st = self.conn.prepare(&format!(
+            "SELECT {PACKAGE_COLS} FROM packages ORDER BY position, id"
+        ))?;
         let rows = st.query_map([], package_from_row)?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Senha do pacote (vazia = sem senha).
+    pub fn set_package_password(&self, id: PackageId, password: Option<&str>) -> Result<()> {
+        let pw = password.map(str::trim).filter(|p| !p.is_empty());
+        let n = self.conn.execute(
+            "UPDATE packages SET password = ?2 WHERE id = ?1",
+            params![id.0, pw],
+        )?;
+        if n == 0 {
+            return Err(Error::NotFound(format!("pacote {id}")));
+        }
+        Ok(())
     }
 
     /// Muda a pasta de destino do pacote (os arquivos são movidos por quem chama).
@@ -626,5 +644,26 @@ mod tests {
         assert_eq!(db.host_speed_guess("h", false, 10).unwrap(), Some(2.5));
         assert_eq!(db.host_speed_guess("h", false, 3).unwrap(), Some(3.0)); // 2, 3, 100
         assert_eq!(db.host_speed_guess("h", true, 10).unwrap(), Some(999.0));
+    }
+
+    #[test]
+    fn package_password_reaches_links() {
+        let (mut db, p) = setup();
+        let new = NewLink {
+            url: "https://a/1".into(),
+            name: "1".into(),
+            ..Default::default()
+        };
+        let l = db.add_links(p.id, &[new], LinkState::Queued).unwrap()[0].clone();
+        assert_eq!(l.password, None);
+        db.set_package_password(p.id, Some("  segredo ")).unwrap();
+        assert_eq!(
+            db.package(p.id).unwrap().password.as_deref(),
+            Some("segredo")
+        );
+        assert_eq!(db.link(l.id).unwrap().password.as_deref(), Some("segredo"));
+        assert_eq!(db.links().unwrap()[0].password.as_deref(), Some("segredo"));
+        db.set_package_password(p.id, Some("")).unwrap();
+        assert_eq!(db.link(l.id).unwrap().password, None);
     }
 }

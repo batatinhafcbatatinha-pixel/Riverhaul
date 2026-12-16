@@ -13,14 +13,18 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::{Duration, Instant};
 use tokio::sync::{broadcast, Notify};
-use vz_core::config::{Config, Connections};
+use vz_core::config::{Config, Connections, DuplicateAction};
 use vz_core::db::{Db, Finished, NewLink};
 use vz_core::events::{Bus, Event, NoticeLevel};
 use vz_core::fmt::{file_dest, sanitize};
-use vz_core::model::{Checksum, Link, LinkId, LinkState, Package, PackageId, Priority};
+use vz_core::model::{host_of, Checksum, Link, LinkId, LinkState, Package, PackageId, Priority};
 use vz_core::order::{self, SortKey};
 use vz_core::speed::{simulate_queue, SpeedMeter};
-use vz_net::{Conns, Control, Downloader, Outcome, Progress, RateLimiter, SpaceCheck, Task};
+use vz_guard::policy;
+use vz_guard::space::Shortage;
+use vz_net::{
+    Conns, Control, Downloader, NetError, Outcome, Progress, RateLimiter, SpaceCheck, Task,
+};
 
 pub use vz_core;
 pub use vz_guard;
@@ -52,6 +56,10 @@ pub struct AddResult {
     pub packages: Vec<(PackageId, Vec<LinkId>)>,
     /// URLs ignoradas por já estarem na lista.
     pub duplicates: Vec<String>,
+    /// URLs recusadas: (url, domínio da lista de bloqueio).
+    pub blocked: Vec<(String, String)>,
+    /// Nomes de executáveis adicionados (para avisar), se o aviso está ligado.
+    pub executables: Vec<String>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -88,6 +96,8 @@ struct Inner {
     wake: Notify,
     shutdown: AtomicBool,
     queued: AtomicUsize,
+    /// Links liberados para baixar mesmo sem espaço ("baixar mesmo assim").
+    ignore_space: Mutex<HashSet<LinkId>>,
 }
 
 #[derive(Clone)]
@@ -126,6 +136,7 @@ impl Engine {
             wake: Notify::new(),
             shutdown: AtomicBool::new(false),
             queued: AtomicUsize::new(0),
+            ignore_space: Mutex::new(HashSet::new()),
         });
         tokio::spawn(scheduler(inner.clone()));
         tokio::spawn(ticker(inner.clone()));
@@ -221,7 +232,15 @@ impl Engine {
                     res.duplicates.push(u.to_string());
                     continue;
                 }
-                fresh.push((u.to_string(), name_from_url(u)));
+                if let Some(d) = policy::blocked_by(&host_of(u), &cfg.blocked_domains) {
+                    res.blocked.push((u.to_string(), d.to_string()));
+                    continue;
+                }
+                let name = name_from_url(u);
+                if cfg.warn_executables && policy::is_executable(&name) {
+                    res.executables.push(name.clone());
+                }
+                fresh.push((u.to_string(), name));
             }
         }
         if fresh.is_empty() {
@@ -294,6 +313,61 @@ impl Engine {
         }
         self.inner.wake.notify_one();
         Ok(())
+    }
+
+    /// "Baixar mesmo assim": recoloca na fila sem conferir o espaço livre.
+    pub fn start_ignoring_space(&self, ids: &[LinkId]) -> Result<()> {
+        self.inner
+            .ignore_space
+            .lock()
+            .unwrap()
+            .extend(ids.iter().copied());
+        self.start(ids)
+    }
+
+    /// Troca a pasta do pacote: o destino passa a ser `parent/<subpasta do
+    /// pacote>`. Downloads parciais vão junto; os concluídos ficam onde estão.
+    /// Recusa se algum link do pacote está baixando.
+    pub fn move_package(&self, package: PackageId, parent: &Path) -> Result<PathBuf> {
+        let running: HashSet<LinkId> = self.inner.running.lock().unwrap().keys().copied().collect();
+        let db = self.inner.db.lock().unwrap();
+        let pkg = db.package(package)?;
+        let links: Vec<Link> = db
+            .links()?
+            .into_iter()
+            .filter(|l| l.package == package)
+            .collect();
+        if links.iter().any(|l| running.contains(&l.id)) {
+            return Err(Error::Invalid(format!(
+                "pause os downloads de «{}» antes de trocar a pasta",
+                pkg.name
+            )));
+        }
+        let sub = pkg
+            .dest
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_else(|| sanitize(&pkg.name));
+        let dest = parent.join(sub);
+        if dest == pkg.dest {
+            return Ok(dest);
+        }
+        std::fs::create_dir_all(&dest).map_err(|e| {
+            Error::Invalid(format!("não foi possível criar {}: {e}", dest.display()))
+        })?;
+        for l in links.iter().filter(|l| l.state != LinkState::Finished) {
+            let (from, to) = (file_dest(&pkg.dest, &l.name), file_dest(&dest, &l.name));
+            for (a, b) in [
+                (vz_net::part_path(&from), vz_net::part_path(&to)),
+                (vz_net::meta_path(&from), vz_net::meta_path(&to)),
+            ] {
+                if a.exists() {
+                    move_file(&a, &b);
+                }
+            }
+        }
+        db.set_package_dest(package, &dest)?;
+        Ok(dest)
     }
 
     /// Manda tudo o que está no coletor para a fila.
@@ -515,6 +589,18 @@ impl Engine {
     }
 }
 
+/// Move entre pastas (e discos). Se não der, apaga a origem: o download
+/// recomeça do zero no destino novo em vez de ficar com dois parciais.
+fn move_file(from: &Path, to: &Path) {
+    if std::fs::rename(from, to).is_ok() {
+        return;
+    }
+    if std::fs::copy(from, to).is_err() {
+        let _ = std::fs::remove_file(to);
+    }
+    let _ = std::fs::remove_file(from);
+}
+
 fn remove_files(dest: &Path, delete_final: bool) {
     let _ = std::fs::remove_file(vz_net::part_path(dest));
     let _ = std::fs::remove_file(vz_net::meta_path(dest));
@@ -618,9 +704,11 @@ enum Done {
         size: u64,
         path: PathBuf,
         sha256: String,
-        duplicate_of: Option<PathBuf>,
+        /// Aviso sobre cópia idêntica (mantida ou virou hardlink).
+        duplicate_note: Option<String>,
     },
     Skipped(String),
+    NoSpace(Shortage),
     Paused,
     Cancelled,
     Failed(String),
@@ -675,11 +763,18 @@ async fn process(inner: &Arc<Inner>, link: &Link, ctl: &Control, progress: &Arc<
         }
     }
 
+    // A lista pode ter mudado depois de adicionar; e o site pode redirecionar.
+    if let Some(d) = policy::blocked_by(&link.host, &cfg.blocked_domains) {
+        return Done::Failed(format!("domínio bloqueado ({d})"));
+    }
     let resolver = inner.resolver.read().unwrap().clone();
     let res = match resolver.resolve(link).await {
         Ok(r) => r,
         Err(e) => return Done::Failed(e),
     };
+    if let Some(d) = policy::blocked_by(&host_of(&res.url), &cfg.blocked_domains) {
+        return Done::Failed(format!("o link leva a um domínio bloqueado ({d})"));
+    }
     let pkg = match inner.db.lock().unwrap().package(link.package) {
         Ok(p) => p,
         Err(e) => return Done::Failed(e.to_string()),
@@ -700,7 +795,7 @@ async fn process(inner: &Arc<Inner>, link: &Link, ctl: &Control, progress: &Arc<
         conns,
         limit: None,
         keep_part: true,
-        space: Some(SpaceCheck {
+        space: (!inner.ignore_space.lock().unwrap().contains(&link.id)).then_some(SpaceCheck {
             extra: if cfg.extract && is_archive(&name) {
                 1.0
             } else {
@@ -713,6 +808,7 @@ async fn process(inner: &Arc<Inner>, link: &Link, ctl: &Control, progress: &Arc<
         Ok(Outcome::Completed { size, .. }) => size,
         Ok(Outcome::Paused) => return Done::Paused,
         Ok(Outcome::Cancelled) => return Done::Cancelled,
+        Err(NetError::NoSpace(s)) => return Done::NoSpace(s),
         Err(e) => return Done::Failed(e.to_string()),
     };
 
@@ -772,19 +868,44 @@ async fn process(inner: &Arc<Inner>, link: &Link, ctl: &Control, progress: &Arc<
         algo: "sha256".into(),
         hex: verdict.sha256.clone(),
     };
-    let duplicate_of = existing_with_hash(inner, &sha, Some(&final_path));
-    if let (Some(dup), true) = (&duplicate_of, cfg.delete_duplicates) {
-        let _ = std::fs::remove_file(&final_path);
-        return Done::Skipped(format!(
-            "idêntico a {}; a cópia nova foi apagada",
-            dup.display()
-        ));
-    }
+    let final_name = final_path
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let duplicate_note = match existing_with_hash(inner, &sha, Some(&final_path)) {
+        None => None,
+        Some(dup) => match cfg.duplicates {
+            DuplicateAction::Delete => {
+                let _ = std::fs::remove_file(&final_path);
+                return Done::Skipped(format!(
+                    "idêntico a {}; a cópia nova foi apagada",
+                    dup.display()
+                ));
+            }
+            DuplicateAction::Hardlink => Some(
+                match vz_guard::dupes::replace_with_hardlink(&dup, &final_path) {
+                    Ok(()) => format!(
+                        "{final_name} é idêntico a {}: virou um hardlink e não ocupa espaço extra",
+                        dup.display()
+                    ),
+                    Err(e) => format!(
+                        "{final_name} é idêntico a {}; não deu para criar o hardlink ({e}), \
+                         as duas cópias foram mantidas",
+                        dup.display()
+                    ),
+                },
+            ),
+            DuplicateAction::Keep => Some(format!(
+                "{final_name} é idêntico a {} (já baixado antes)",
+                dup.display()
+            )),
+        },
+    };
     Done::Finished {
         size,
         path: final_path,
         sha256: verdict.sha256,
-        duplicate_of,
+        duplicate_note,
     }
 }
 
@@ -818,8 +939,9 @@ fn finish(
             size,
             path,
             sha256,
-            duplicate_of,
+            duplicate_note,
         } => {
+            inner.ignore_space.lock().unwrap().remove(&id);
             let db = inner.db.lock().unwrap();
             let r = r.as_ref();
             let elapsed = r.map(|r| r.started.elapsed()).unwrap_or_default();
@@ -859,13 +981,19 @@ fn finish(
                 link: id,
                 state: LinkState::Finished,
             });
-            if let Some(dup) = duplicate_of {
+            if let Some(text) = duplicate_note {
                 inner.bus.emit(Event::Notice {
                     level: NoticeLevel::Info,
-                    text: format!(
-                        "{final_name} é idêntico a {} (já baixado antes)",
-                        dup.display()
-                    ),
+                    text,
+                });
+            }
+            // O site deu outro nome na hora de baixar e virou executável:
+            // o aviso de quando o link foi adicionado não aconteceu.
+            let warn = inner.cfg.read().unwrap().warn_executables;
+            if warn && policy::is_executable(&final_name) && !policy::is_executable(&link.name) {
+                inner.bus.emit(Event::Notice {
+                    level: NoticeLevel::Warning,
+                    text: format!("{final_name} é um executável: só abra se confiar na origem"),
                 });
             }
             if all_done {
@@ -875,6 +1003,20 @@ fn finish(
             }
         }
         Done::Skipped(reason) => set_state(inner, id, LinkState::Skipped { reason })?,
+        Done::NoSpace(s) => {
+            inner.bus.emit(Event::NoSpace {
+                link: id,
+                need: s.need,
+                free: s.free,
+            });
+            set_state(
+                inner,
+                id,
+                LinkState::Failed {
+                    reason: s.to_string(),
+                },
+            )?
+        }
         // Pausado porque o programa está fechando: continua na próxima abertura.
         Done::Paused if inner.shutdown.load(Ordering::SeqCst) => {
             set_state(inner, id, LinkState::Queued)?

@@ -36,6 +36,20 @@ pub enum ExtractWorkers {
     },
 }
 
+/// O que fazer quando o arquivo baixado é idêntico (mesmo SHA-256) a um
+/// já baixado antes.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DuplicateAction {
+    /// Mantém as duas cópias e avisa.
+    #[default]
+    Keep,
+    /// Apaga a cópia nova.
+    Delete,
+    /// Troca a cópia nova por um hardlink para a antiga (mesmo disco).
+    Hardlink,
+}
+
 /// Teto para um número fixo de downloads simultâneos.
 pub const MAX_PARALLEL: u16 = 999;
 
@@ -59,9 +73,12 @@ pub struct Config {
     pub defender_scan: bool,
     /// Não baixar se o site informa um hash que já temos no disco.
     pub skip_duplicates: bool,
-    /// Depois de baixar, apagar a cópia nova se for idêntica a uma antiga
-    /// (desligado: só avisa).
-    pub delete_duplicates: bool,
+    /// Depois de baixar, se for idêntico a um arquivo antigo.
+    pub duplicates: DuplicateAction,
+    /// Avisar ao adicionar links de executáveis (`.exe`, `.msi`, `.bat`…).
+    pub warn_executables: bool,
+    /// Domínios que nunca são baixados (inclui subdomínios).
+    pub blocked_domains: Vec<String>,
     /// Folga exigida além do tamanho do pacote, em MB.
     pub disk_margin_mb: u64,
     pub notify_finished: bool,
@@ -92,7 +109,9 @@ impl Default for Config {
             verify_hash: true,
             defender_scan: cfg!(windows),
             skip_duplicates: true,
-            delete_duplicates: false,
+            duplicates: DuplicateAction::Keep,
+            warn_executables: true,
+            blocked_domains: Vec::new(),
             disk_margin_mb: 512,
             notify_finished: true,
             notify_failed: true,
@@ -127,6 +146,12 @@ impl Config {
         if self.speed_limit == Some(0) {
             self.speed_limit = None;
         }
+        let mut seen = std::collections::HashSet::new();
+        self.blocked_domains = std::mem::take(&mut self.blocked_domains)
+            .into_iter()
+            .map(|d| d.trim().trim_start_matches("*.").to_ascii_lowercase())
+            .filter(|d| !d.is_empty() && seen.insert(d.clone()))
+            .collect();
         self
     }
 
@@ -197,6 +222,22 @@ mod tests {
         assert_eq!(c.speed_limit, None);
         assert_eq!(c.theme, Theme::Light);
         assert_eq!(c.api_port, Config::default().api_port);
+    }
+
+    #[test]
+    fn duplicates_and_blocklist() {
+        let d = tempfile::tempdir().unwrap();
+        let p = d.path().join("c.toml");
+        std::fs::write(
+            &p,
+            "duplicates = \"hardlink\"\nblocked_domains = [\" Ruim.net \", \"*.x.com\", \"ruim.net\", \"\"]\n\
+             delete_duplicates = true\n",
+        )
+        .unwrap();
+        let c = Config::load(&p).unwrap();
+        assert_eq!(c.duplicates, DuplicateAction::Hardlink);
+        assert_eq!(c.blocked_domains, vec!["ruim.net", "x.com"]);
+        assert!(c.warn_executables);
     }
 
     #[test]

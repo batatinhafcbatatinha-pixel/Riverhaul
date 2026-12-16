@@ -249,7 +249,7 @@ Escalonado, do mais automático para o manual:
 ## 11. Segurança e integridade (`vz-guard`)
 
 ### Antes do download
-- **Espaço em disco**: verifica o tamanho total do pacote mais uma folga. Se a extração estiver ativa, soma uma estimativa do tamanho extraído. Se não couber, mostra um **aviso antes de começar**, com as opções "liberar", "trocar pasta" e "baixar mesmo assim".
+- **Espaço em disco**: verifica o tamanho total do pacote mais uma folga. Se a extração estiver ativa, soma uma estimativa do tamanho extraído. Se não couber, o download não começa e aparece um **aviso**, com as opções "abrir pasta" (para liberar espaço), "tentar de novo", "trocar pasta" (parciais vão junto) e "baixar mesmo assim".
 - **Duplicados**: compara a URL, o hash informado pelo host e o histórico de hashes de arquivos já baixados.
 - **Lista de bloqueio** de domínios e **aviso para executáveis** (`.exe`, `.scr`, `.bat`, `.msi`…).
 
@@ -264,7 +264,6 @@ baixado (staging) → hash → Defender → [extração] → Defender nos extra�
 - **Defender**: `MpCmdRun.exe -Scan -ScanType 3 -File <arquivo> -DisableRemediation`. Esse fluxo vem do `verify.rs` do buscador-roms.
 - **Duplicados por hash**: o hash final vai para o banco. Se um arquivo idêntico já existir, o programa oferece "manter os dois", "apagar o novo" ou "criar hardlink".
 
-> **Pendente (fase 3 entregou o pipeline):** lista de bloqueio de domínios, aviso para executáveis, diálogo de falta de espaço com "liberar / trocar pasta / baixar mesmo assim" (hoje o download falha com erro claro) e a opção "criar hardlink" para duplicados (hoje: manter os dois ou apagar o novo).
 
 ---
 

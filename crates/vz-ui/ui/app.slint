@@ -70,6 +70,52 @@ component AddDialog inherits Rectangle {
     }
 }
 
+// Falta de espaço antes de começar: liberar, trocar a pasta ou baixar assim mesmo.
+component SpaceDialog inherits Rectangle {
+    in property <string> text;
+    callback open-folder();
+    callback retry();
+    callback change-folder();
+    callback force();
+    callback close();
+
+    background: #00000066;
+    TouchArea { } // bloqueia cliques no fundo
+
+    Rectangle {
+        width: 600px;
+        height: box.preferred-height;
+        background: Theme.surface;
+        border-radius: 6px;
+        border-width: 1px;
+        border-color: Theme.border;
+        drop-shadow-blur: 24px;
+        drop-shadow-color: #00000040;
+
+        box := VerticalLayout {
+            padding: 20px;
+            spacing: 12px;
+            Text { text: "Sem espaço em disco"; color: Theme.text; font-size: 16px; font-weight: 600; }
+            Text { text: root.text; color: Theme.text; font-size: Theme.fs; wrap: word-wrap; }
+            Text {
+                text: "Libere espaço e tente de novo, escolha outra pasta (downloads parciais vão junto) ou baixe mesmo assim: se o disco encher, o download para com erro.";
+                color: Theme.muted;
+                font-size: Theme.fs-small;
+                wrap: word-wrap;
+            }
+            HorizontalLayout {
+                spacing: 8px;
+                ToolButton { text: "Fechar"; clicked => { root.close(); } }
+                Rectangle { horizontal-stretch: 1; }
+                ToolButton { text: "Abrir pasta"; clicked => { root.open-folder(); } }
+                ToolButton { text: "Tentar de novo"; clicked => { root.retry(); } }
+                ToolButton { text: "Trocar pasta…"; clicked => { root.change-folder(); } }
+                ToolButton { text: "Baixar mesmo assim"; primary: true; clicked => { root.force(); } }
+            }
+        }
+    }
+}
+
 // Aviso que some sozinho, no canto inferior.
 component Toast inherits Rectangle {
     in property <string> text;
@@ -138,6 +184,8 @@ export component AppWindow inherits Window {
     in property <int> add-count;
     in-out property <string> toast;
     in-out property <bool> toast-error;
+    in-out property <bool> show-space;
+    in property <string> space-text;
 
     callback add-open();
     callback add-text-changed(string);
@@ -157,6 +205,11 @@ export component AppWindow inherits Window {
     callback page-changed();
     callback pick-folder();
     callback save-settings(Settings);
+    callback space-open-folder();
+    callback space-retry();
+    callback space-move();
+    callback space-force();
+    callback space-close();
 
     forward-focus: keys;
     keys := FocusScope {
@@ -171,6 +224,10 @@ export component AppWindow inherits Window {
             }
             if e.text == Key.Delete && root.page != 1 && root.has-selection {
                 root.remove-selected();
+                return accept;
+            }
+            if e.text == Key.Escape && root.show-space {
+                root.space-close();
                 return accept;
             }
             if e.text == Key.Escape && root.show-add {
@@ -279,6 +336,16 @@ export component AppWindow inherits Window {
             text-changed(t) => { root.add-text-changed(t); }
             confirm => { root.add-confirm(); keys.focus(); }
             cancel => { root.show-add = false; keys.focus(); }
+        }
+        if root.show-space: SpaceDialog {
+            width: parent.width;
+            height: parent.height;
+            text: root.space-text;
+            open-folder => { root.space-open-folder(); }
+            retry => { root.space-retry(); keys.focus(); }
+            change-folder => { root.space-move(); keys.focus(); }
+            force => { root.space-force(); keys.focus(); }
+            close => { root.space-close(); keys.focus(); }
         }
         if root.toast != "": Toast {
             x: parent.width - self.width - 16px;

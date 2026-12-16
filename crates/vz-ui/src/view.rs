@@ -4,10 +4,10 @@
 use crate::{LinkRow, Settings};
 use std::path::Path;
 use std::time::Duration;
-use vz_engine::vz_core::config::{Config, Connections, Theme};
+use vz_engine::vz_core::config::{Config, Connections, DuplicateAction, Theme};
 use vz_engine::vz_core::fmt::{human_duration, human_size, human_speed};
 use vz_engine::vz_core::model::{LinkState, Package, PackageId};
-use vz_engine::{Forecast, LinkView};
+use vz_engine::{AddResult, Forecast, LinkView};
 
 pub fn speed_text(bps: f64) -> String {
     human_speed(bps)
@@ -41,6 +41,84 @@ pub fn parse_limit(s: &str) -> Result<Option<u64>, String> {
     }
     let bytes = (v * 1024.0 * 1024.0) as u64;
     Ok((bytes > 0).then_some(bytes))
+}
+
+fn plural(n: usize, one: &str, many: &str) -> String {
+    format!("{n} {}", if n == 1 { one } else { many })
+}
+
+/// Resumo de "adicionar links" para o aviso: (texto, é alerta?).
+/// `added_to` diz para onde foram ("a lista", "o Coletor"…).
+pub fn add_message(r: &AddResult, added_to: &str) -> Option<(String, bool)> {
+    let added: usize = r.packages.iter().map(|(_, l)| l.len()).sum();
+    let mut parts = Vec::new();
+    if added > 0 {
+        parts.push(format!(
+            "{} para {added_to}",
+            plural(added, "link adicionado", "links adicionados")
+        ));
+    }
+    if !r.duplicates.is_empty() {
+        parts.push(format!(
+            "{} já {} na lista",
+            plural(r.duplicates.len(), "link", "links"),
+            if r.duplicates.len() == 1 {
+                "estava"
+            } else {
+                "estavam"
+            }
+        ));
+    }
+    if !r.blocked.is_empty() {
+        let mut domains: Vec<&str> = r.blocked.iter().map(|(_, d)| d.as_str()).collect();
+        domains.dedup();
+        parts.push(format!(
+            "{} de domínio bloqueado ({})",
+            plural(r.blocked.len(), "link recusado", "links recusados"),
+            domains.join(", ")
+        ));
+    }
+    if !r.executables.is_empty() {
+        let names = match r.executables.as_slice() {
+            [one] => one.clone(),
+            [a, b] => format!("{a} e {b}"),
+            [a, rest @ ..] => format!("{a} e mais {}", rest.len()),
+            [] => unreachable!(),
+        };
+        parts.push(format!(
+            "atenção: {names} {} executáve{}, só abra se confiar na origem",
+            if r.executables.len() == 1 {
+                "é"
+            } else {
+                "são"
+            },
+            if r.executables.len() == 1 { "l" } else { "is" }
+        ));
+    }
+    if parts.is_empty() {
+        return None;
+    }
+    let mut text = parts.join(" · ");
+    if let Some(c) = text.get(..1) {
+        text = c.to_uppercase() + &text[1..];
+    }
+    Some((text, !r.blocked.is_empty() || !r.executables.is_empty()))
+}
+
+/// Texto do diálogo de falta de espaço. `pending` = quantos downloads
+/// pararam por isso até agora (incluindo este).
+pub fn space_text(name: &str, pending: usize, need: u64, free: u64, dir: &Path) -> String {
+    let who = if pending <= 1 {
+        format!("«{name}»")
+    } else {
+        format!("{pending} downloads (o último é «{name}»)")
+    };
+    format!(
+        "Não há espaço para {who} em {}: precisa de {}, há {} livres.",
+        dir.display(),
+        human_size(need),
+        human_size(free)
+    )
 }
 
 pub fn settings_from(c: &Config) -> Settings {
@@ -78,7 +156,13 @@ pub fn settings_from(c: &Config) -> Settings {
         extract: c.extract,
         verify_hash: c.verify_hash,
         defender: c.defender_scan,
-        delete_duplicates: c.delete_duplicates,
+        duplicates: match c.duplicates {
+            DuplicateAction::Keep => 0,
+            DuplicateAction::Delete => 1,
+            DuplicateAction::Hardlink => 2,
+        },
+        warn_executables: c.warn_executables,
+        blocked_domains: c.blocked_domains.join(", ").into(),
         notify_finished: c.notify_finished,
         notify_failed: c.notify_failed,
     }
@@ -251,10 +335,59 @@ mod tests {
             ..Config::default()
         };
         let s = settings_from(&c);
+        assert_eq!(s.duplicates, 0);
+        assert_eq!(s.blocked_domains, "");
         assert_eq!(s.connections, 4);
         assert!(s.unlimited_parallel);
         assert_eq!(s.max_parallel, 5);
         assert_eq!(s.speed_limit.as_str(), "3,0");
         assert_eq!(parse_limit(&s.speed_limit), Ok(Some(3 * 1024 * 1024)));
+    }
+
+    #[test]
+    fn add_messages() {
+        use vz_engine::vz_core::model::{LinkId, PackageId};
+        let mut r = AddResult {
+            packages: vec![(PackageId(1), vec![LinkId(1), LinkId(2)])],
+            ..AddResult::default()
+        };
+        assert_eq!(
+            add_message(&r, "a lista"),
+            Some(("2 links adicionados para a lista".into(), false))
+        );
+        r.duplicates = vec!["u".into()];
+        r.blocked = vec![
+            ("x".into(), "ruim.net".into()),
+            ("y".into(), "ruim.net".into()),
+        ];
+        r.executables = vec!["setup.exe".into()];
+        let (text, alert) = add_message(&r, "a lista").unwrap();
+        assert!(alert);
+        assert_eq!(
+            text,
+            "2 links adicionados para a lista · 1 link já estava na lista · \
+             2 links recusados de domínio bloqueado (ruim.net) · \
+             atenção: setup.exe é executável, só abra se confiar na origem"
+        );
+        assert_eq!(add_message(&AddResult::default(), "a lista"), None);
+        let only_exe = AddResult {
+            executables: vec!["a.exe".into(), "b.msi".into(), "c.bat".into()],
+            ..AddResult::default()
+        };
+        assert!(add_message(&only_exe, "a lista")
+            .unwrap()
+            .0
+            .starts_with("Atenção: a.exe e mais 2 são executáveis"));
+    }
+
+    #[test]
+    fn space_texts() {
+        let one = space_text("a.iso", 1, 4 << 30, 1 << 30, Path::new("D:/x"));
+        assert!(
+            one.starts_with("Não há espaço para «a.iso» em D:/x: precisa de"),
+            "{one}"
+        );
+        let many = space_text("b.iso", 3, 4 << 30, 1 << 30, Path::new("D:/x"));
+        assert!(many.contains("3 downloads (o último é «b.iso»)"), "{many}");
     }
 }

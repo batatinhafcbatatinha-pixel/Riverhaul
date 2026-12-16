@@ -37,6 +37,14 @@ pub enum Event {
     PackageFinished {
         package: PackageId,
     },
+    /// O download não começou por falta de espaço (vem antes do
+    /// `StateChanged` para `Failed`). A interface oferece liberar espaço,
+    /// trocar a pasta ou baixar mesmo assim.
+    NoSpace {
+        link: LinkId,
+        need: u64,
+        free: u64,
+    },
     /// Algo que o usuário precisa ver (disco cheio, conta expirada…).
     Notice {
         level: NoticeLevel,

@@ -158,7 +158,7 @@ impl SpaceCheck {
     fn check(&self, dest: &Path, to_alloc: u64, size: u64) -> Result<(), NetError> {
         let need = to_alloc + (size as f64 * self.extra.max(0.0)) as u64 + self.margin;
         let dir = dest.parent().unwrap_or(dest);
-        vz_guard::space::check(dir, need).map_err(|s| NetError::NoSpace(s.to_string()))
+        vz_guard::space::check(dir, need).map_err(NetError::NoSpace)
     }
 }
 

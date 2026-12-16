@@ -404,7 +404,10 @@ async fn no_space_fails_before_allocating() {
             .download(&t, &Arc::new(Progress::default()), &Control::new())
             .await;
         match r {
-            Err(NetError::NoSpace(msg)) => assert!(msg.contains("espaço insuficiente"), "{msg}"),
+            Err(NetError::NoSpace(s)) => {
+                assert!(s.need > s.free);
+                assert!(s.to_string().contains("espaço insuficiente"), "{s}");
+            }
             other => panic!("{path}: {other:?}"),
         }
         assert!(!part_path(&dest).exists());

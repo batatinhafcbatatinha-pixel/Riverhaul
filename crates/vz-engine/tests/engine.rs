@@ -5,7 +5,7 @@ use axum::response::Response;
 use axum::routing::get;
 use axum::Router;
 use std::time::{Duration, Instant};
-use vz_engine::vz_core::config::Config;
+use vz_engine::vz_core::config::{Config, DuplicateAction};
 use vz_engine::vz_core::db::Db;
 use vz_engine::vz_core::events::Event;
 use vz_engine::vz_core::model::{LinkId, LinkState};
@@ -423,7 +423,8 @@ async fn identical_download_is_detected() {
     }
     assert!(warned);
 
-    e.update_config(|c| c.delete_duplicates = true).unwrap();
+    e.update_config(|c| c.duplicates = DuplicateAction::Delete)
+        .unwrap();
     let c = e
         .add_links(&[format!("{base}/900/igual.bin?c=3")], Some("p"), true)
         .unwrap()
@@ -435,6 +436,105 @@ async fn identical_download_is_detected() {
     .await;
     assert!(reason(&e, c).contains("idêntico"));
     assert!(!dir.path().join("p").join("igual (2).bin").exists());
+
+    // Hardlink: a cópia nova vira o mesmo arquivo da primeira.
+    e.update_config(|c| c.duplicates = DuplicateAction::Hardlink)
+        .unwrap();
+    while rx.try_recv().is_ok() {}
+    let d = e
+        .add_links(&[format!("{base}/900/igual.bin?d=4")], Some("p"), true)
+        .unwrap()
+        .packages[0]
+        .1[0];
+    wait_until("quarto", || state(&e, d) == LinkState::Finished).await;
+    let (first, linked) = (
+        dir.path().join("p").join("igual.bin"),
+        dir.path().join("p").join("igual (2).bin"),
+    );
+    let mut note = String::new();
+    while let Ok(ev) = rx.try_recv() {
+        if let Event::Notice { text, .. } = ev {
+            note = text;
+        }
+    }
+    assert!(note.contains("hardlink"), "{note}");
+    std::fs::write(&first, b"alterado").unwrap();
+    assert_eq!(std::fs::read(&linked).unwrap(), b"alterado");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn blocked_domains_are_refused() {
+    let base = server().await;
+    let dir = tempfile::tempdir().unwrap();
+    let e = engine(dir.path(), |c| c.blocked_domains = vec!["127.0.0.1".into()]);
+    let r = e
+        .add_links(&[format!("{base}/100/a.bin")], None, true)
+        .unwrap();
+    assert!(r.packages.is_empty());
+    assert_eq!(r.blocked.len(), 1);
+    assert_eq!(r.blocked[0].1, "127.0.0.1");
+
+    // Bloqueado depois de adicionar: falha ao tentar baixar.
+    e.update_config(|c| c.blocked_domains.clear()).unwrap();
+    let id = e
+        .add_links(&[format!("{base}/100/b.bin")], None, false)
+        .unwrap()
+        .packages[0]
+        .1[0];
+    e.update_config(|c| c.blocked_domains = vec!["127.0.0.1".into()])
+        .unwrap();
+    e.start(&[id]).unwrap();
+    wait_until("falha", || {
+        matches!(state(&e, id), LinkState::Failed { .. })
+    })
+    .await;
+    assert!(reason(&e, id).contains("bloqueado"), "{}", reason(&e, id));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn executables_are_flagged_on_add() {
+    let dir = tempfile::tempdir().unwrap();
+    let e = engine(dir.path(), |_| {});
+    let r = e
+        .add_links(
+            &[
+                "http://127.0.0.1:9/setup.exe".to_string(),
+                "http://127.0.0.1:9/filme.mkv".to_string(),
+            ],
+            None,
+            false,
+        )
+        .unwrap();
+    assert_eq!(r.executables, vec!["setup.exe"]);
+
+    e.update_config(|c| c.warn_executables = false).unwrap();
+    let r = e
+        .add_links(&["http://127.0.0.1:9/outro.msi".to_string()], None, false)
+        .unwrap();
+    assert!(r.executables.is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn package_can_move_to_another_folder() {
+    let base = server().await;
+    let (a, b) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let e = engine(a.path(), |_| {});
+    let r = e
+        .add_links(&[format!("{base}/700/mover.bin")], Some("pac"), false)
+        .unwrap();
+    let (pkg, id) = (r.packages[0].0, r.packages[0].1[0]);
+    // Um parcial antigo vai junto para a pasta nova.
+    let old_part = vz_engine::vz_net::part_path(&a.path().join("pac").join("mover.bin"));
+    std::fs::create_dir_all(old_part.parent().unwrap()).unwrap();
+    std::fs::write(&old_part, b"parcial").unwrap();
+    let dest = e.move_package(pkg, b.path()).unwrap();
+    assert_eq!(dest, b.path().join("pac"));
+    assert!(!old_part.exists());
+    assert!(vz_engine::vz_net::part_path(&dest.join("mover.bin")).exists());
+    e.start(&[id]).unwrap();
+    wait_until("concluir", || state(&e, id) == LinkState::Finished).await;
+    assert!(b.path().join("pac").join("mover.bin").exists());
+    assert!(!a.path().join("pac").join("mover.bin").exists());
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -458,4 +558,43 @@ async fn not_enough_space_fails_with_clear_message() {
         "{}",
         reason(&e, id)
     );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn no_space_offers_download_anyway() {
+    let base = server().await;
+    let dir = tempfile::tempdir().unwrap();
+    let e = engine(dir.path(), |c| {
+        c.disk_margin_mb = u64::MAX / (4 * 1024 * 1024)
+    });
+    let mut rx = e.subscribe();
+    let id = e
+        .add_links(&[format!("{base}/1000/grande.iso")], None, true)
+        .unwrap()
+        .packages[0]
+        .1[0];
+    wait_until("falha", || {
+        matches!(state(&e, id), LinkState::Failed { .. })
+    })
+    .await;
+    // O evento vem antes da falha, para a interface abrir o diálogo.
+    let mut order = Vec::new();
+    while let Ok(ev) = rx.try_recv() {
+        match ev {
+            Event::NoSpace { link, need, free } => {
+                assert_eq!(link, id);
+                assert!(need > free);
+                order.push("sem espaço");
+            }
+            Event::StateChanged {
+                state: LinkState::Failed { .. },
+                ..
+            } => order.push("falhou"),
+            _ => {}
+        }
+    }
+    assert_eq!(order, ["sem espaço", "falhou"]);
+
+    e.start_ignoring_space(&[id]).unwrap();
+    wait_until("concluir", || state(&e, id) == LinkState::Finished).await;
 }

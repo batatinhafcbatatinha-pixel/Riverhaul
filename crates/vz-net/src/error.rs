@@ -13,7 +13,7 @@ pub enum NetError {
     #[error("{0}")]
     Protocol(String),
     #[error("{0}")]
-    NoSpace(String),
+    NoSpace(vz_guard::space::Shortage),
 }
 
 /// Erro de rede em português, sem jargão da biblioteca.

@@ -210,6 +210,18 @@ impl Db {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
+    /// Muda a pasta de destino do pacote (os arquivos são movidos por quem chama).
+    pub fn set_package_dest(&self, id: PackageId, dest: &Path) -> Result<()> {
+        let n = self.conn.execute(
+            "UPDATE packages SET dest = ?1 WHERE id = ?2",
+            params![dest.to_string_lossy(), id.0],
+        )?;
+        if n == 0 {
+            return Err(Error::NotFound(format!("pacote {id}")));
+        }
+        Ok(())
+    }
+
     /// Apaga o pacote e, em cascata, seus links.
     pub fn remove_package(&self, id: PackageId) -> Result<()> {
         self.conn
@@ -566,6 +578,15 @@ mod tests {
         db.remove_package(p1.id).unwrap();
         assert!(db.link(a[0].id).is_err());
         assert!(db.links().unwrap().is_empty());
+    }
+
+    #[test]
+    fn package_dest_can_change() {
+        let db = Db::open_in_memory().unwrap();
+        let p = db.add_package("p", Path::new("C:/a/p")).unwrap();
+        db.set_package_dest(p.id, Path::new("D:/b/p")).unwrap();
+        assert_eq!(db.package(p.id).unwrap().dest, PathBuf::from("D:/b/p"));
+        assert!(db.set_package_dest(PackageId(999), Path::new("x")).is_err());
     }
 
     #[test]

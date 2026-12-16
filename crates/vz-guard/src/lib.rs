@@ -8,10 +8,13 @@
 //!            └─ problema ─→ _quarentena/ (com o motivo)
 //! ```
 //!
-//! Antes do download: [`space::check`] (espaço livre) e duplicados por hash.
+//! Antes do download: [`space::check`] (espaço livre), duplicados por hash,
+//! domínios bloqueados e aviso para executáveis ([`policy`]).
 
 pub mod av;
+pub mod dupes;
 pub mod hash;
+pub mod policy;
 pub mod quarantine;
 pub mod sidecar;
 pub mod space;

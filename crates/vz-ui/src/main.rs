@@ -14,14 +14,20 @@ use std::cell::RefCell;
 use std::collections::HashSet;
 use std::path::Path;
 use std::rc::Rc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
-use vz_engine::vz_core::config::{Connections, Theme as ThemeMode};
+use vz_engine::vz_core::config::{Connections, DuplicateAction, Theme as ThemeMode};
 use vz_engine::vz_core::events::{Event, NoticeLevel};
 use vz_engine::vz_core::model::{LinkId, LinkState};
 use vz_engine::vz_core::order::SortKey;
+use vz_engine::vz_guard::policy;
 use vz_engine::Engine;
 
 slint::include_modules!();
+
+/// Downloads parados por falta de espaço, à espera de uma escolha no
+/// diálogo. Compartilhado com a tarefa que escuta o engine.
+type SpacePending = Arc<Mutex<Vec<LinkId>>>;
 
 #[derive(Default)]
 struct UiState {
@@ -60,6 +66,10 @@ fn main() {
         }
     };
 
+    // Assina antes de adicionar os links da linha de comando: um aviso
+    // (ex.: falta de espaço) pode sair antes de a janela existir.
+    let events = engine.subscribe();
+
     // `vazao.exe <links…>`: adiciona e inicia (atalhos, "abrir com", scripts).
     let arg_urls = view::extract_urls(&std::env::args().skip(1).collect::<Vec<_>>().join(" "));
     if !arg_urls.is_empty() {
@@ -88,8 +98,10 @@ fn main() {
     ui.set_settings(view::settings_from(&cfg));
     ui.invoke_apply_theme(theme_index(cfg.theme));
 
+    let space: SpacePending = Arc::default();
     wire_callbacks(&ui, &engine, &st, &rows);
-    forward_events(&rt, &engine, ui.as_weak());
+    wire_space_dialog(&ui, &engine, &space);
+    forward_events(&rt, events, &engine, ui.as_weak(), space);
 
     let refresh_timer = Timer::default();
     {
@@ -191,17 +203,14 @@ fn wire_callbacks(
                 engine.add_links(&urls, pkg.as_deref(), ui.get_add_start()),
             ) {
                 ui.set_show_add(false);
-                let added: usize = r.packages.iter().map(|(_, l)| l.len()).sum();
-                let msg = match (added, r.duplicates.len()) {
-                    (0, d) => format!("Todos os {d} links já estavam na lista"),
-                    (a, 0) => format!(
-                        "{a} {} adicionado{}",
-                        plural(a, "link", "links"),
-                        if a == 1 { "" } else { "s" }
-                    ),
-                    (a, d) => format!("{a} adicionados, {d} já estavam na lista"),
+                let to = if ui.get_add_start() || engine.config().autostart {
+                    "a fila"
+                } else {
+                    "o Coletor"
                 };
-                toast(&ui, msg, false);
+                if let Some((msg, alert)) = view::add_message(&r, to) {
+                    toast(&ui, msg, alert);
+                }
             }
         });
     }
@@ -422,7 +431,13 @@ fn wire_callbacks(
                 c.extract = s.extract;
                 c.verify_hash = s.verify_hash;
                 c.defender_scan = s.defender;
-                c.delete_duplicates = s.delete_duplicates;
+                c.duplicates = match s.duplicates {
+                    1 => DuplicateAction::Delete,
+                    2 => DuplicateAction::Hardlink,
+                    _ => DuplicateAction::Keep,
+                };
+                c.warn_executables = s.warn_executables;
+                c.blocked_domains = policy::parse_domains(&s.blocked_domains);
                 c.notify_finished = s.notify_finished;
                 c.notify_failed = s.notify_failed;
             });
@@ -442,12 +457,91 @@ fn wire_callbacks(
     }
 }
 
-fn plural<'a>(n: usize, one: &'a str, many: &'a str) -> &'a str {
-    if n == 1 {
-        one
-    } else {
-        many
+/// Botões do diálogo de falta de espaço. Cada escolha vale para todos os
+/// downloads que pararam por isso.
+fn wire_space_dialog(ui: &AppWindow, engine: &Engine, space: &SpacePending) {
+    fn take(ui: &AppWindow, space: &SpacePending) -> Vec<LinkId> {
+        ui.set_show_space(false);
+        std::mem::take(&mut *space.lock().unwrap())
     }
+    {
+        let (w, space) = (ui.as_weak(), space.clone());
+        ui.on_space_close(move || {
+            if let Some(ui) = w.upgrade() {
+                take(&ui, &space);
+            }
+        });
+    }
+    {
+        let (engine, space) = (engine.clone(), space.clone());
+        ui.on_space_open_folder(move || {
+            let first = space.lock().unwrap().first().copied();
+            let dir = first
+                .and_then(|id| engine.file_path(id).ok().flatten())
+                .and_then(|p| p.parent().map(Path::to_path_buf))
+                .filter(|d| d.exists())
+                .unwrap_or_else(|| engine.config().download_dir);
+            open_folder(&dir);
+        });
+    }
+    {
+        let (w, engine, space) = (ui.as_weak(), engine.clone(), space.clone());
+        ui.on_space_retry(move || {
+            if let Some(ui) = w.upgrade() {
+                let ids = take(&ui, &space);
+                report(&ui, engine.start(&ids));
+            }
+        });
+    }
+    {
+        let (w, engine, space) = (ui.as_weak(), engine.clone(), space.clone());
+        ui.on_space_force(move || {
+            if let Some(ui) = w.upgrade() {
+                let ids = take(&ui, &space);
+                report(&ui, engine.start_ignoring_space(&ids));
+            }
+        });
+    }
+    {
+        let (w, engine, space) = (ui.as_weak(), engine.clone(), space.clone());
+        ui.on_space_move(move || {
+            let Some(ui) = w.upgrade() else { return };
+            let Some(folder) = rfd::FileDialog::new()
+                .set_title("Baixar em outra pasta")
+                .set_directory(engine.config().download_dir)
+                .pick_folder()
+            else {
+                return; // cancelou: o diálogo continua aberto
+            };
+            let ids = take(&ui, &space);
+            let mut packages = Vec::new();
+            for id in &ids {
+                if let Ok(l) = engine.link(*id) {
+                    if !packages.contains(&l.package) {
+                        packages.push(l.package);
+                    }
+                }
+            }
+            for p in packages {
+                if report(&ui, engine.move_package(p, &folder)).is_none() {
+                    return;
+                }
+            }
+            if report(&ui, engine.start(&ids)).is_some() {
+                toast(&ui, format!("Baixando em {}", folder.display()), false);
+            }
+        });
+    }
+}
+
+/// Abre a pasta em si (não a pasta de cima, como `open_in_explorer`).
+fn open_folder(dir: &Path) {
+    let cmd = if cfg!(windows) {
+        "explorer"
+    } else {
+        "xdg-open"
+    };
+    let _ = std::process::Command::new(cmd).arg(dir).spawn();
 }
 
 fn open_in_explorer(path: &Path) {
@@ -475,8 +569,13 @@ fn open_in_explorer(path: &Path) {
 }
 
 /// Avisos do engine viram toasts; falhas também.
-fn forward_events(rt: &tokio::runtime::Runtime, engine: &Engine, ui: slint::Weak<AppWindow>) {
-    let mut rx = engine.subscribe();
+fn forward_events(
+    rt: &tokio::runtime::Runtime,
+    mut rx: tokio::sync::broadcast::Receiver<Event>,
+    engine: &Engine,
+    ui: slint::Weak<AppWindow>,
+    space: SpacePending,
+) {
     let engine = engine.clone();
     rt.spawn(async move {
         loop {
@@ -487,7 +586,37 @@ fn forward_events(rt: &tokio::runtime::Runtime, engine: &Engine, ui: slint::Weak
             };
             let cfg = engine.config();
             let msg = match ev {
-                Event::Notice { level, text } => Some((text, level == NoticeLevel::Error)),
+                Event::Notice { level, text } => Some((text, level != NoticeLevel::Info)),
+                Event::NoSpace { link, need, free } => {
+                    let n = {
+                        let mut p = space.lock().unwrap();
+                        if !p.contains(&link) {
+                            p.push(link);
+                        }
+                        p.len()
+                    };
+                    let name = engine.link(link).map(|l| l.name).unwrap_or_default();
+                    let dir = engine
+                        .file_path(link)
+                        .ok()
+                        .flatten()
+                        .and_then(|p| p.parent().map(Path::to_path_buf))
+                        .unwrap_or_else(|| cfg.download_dir.clone());
+                    let text = view::space_text(&name, n, need, free, &dir);
+                    let ui = ui.clone();
+                    let _ = slint::invoke_from_event_loop(move || {
+                        if let Some(ui) = ui.upgrade() {
+                            ui.set_space_text(text.into());
+                            ui.set_show_space(true);
+                        }
+                    });
+                    None
+                }
+                // Falta de espaço já aparece no diálogo.
+                Event::StateChanged {
+                    link,
+                    state: LinkState::Failed { .. },
+                } if space.lock().unwrap().contains(&link) => None,
                 Event::StateChanged {
                     link,
                     state: LinkState::Failed { reason },
@@ -559,19 +688,12 @@ fn watch_clipboard(ui: &AppWindow, engine: &Engine, st: &Rc<RefCell<UiState>>) {
         return;
     }
     let start = engine.config().autostart;
-    if let Some(r) = report(ui, engine.add_links(&urls, None, start)) {
-        let n: usize = r.packages.iter().map(|(_, l)| l.len()).sum();
-        if n > 0 {
-            let dest = if start { "a fila" } else { "o Coletor" };
-            toast(
-                ui,
-                format!(
-                    "{n} {} capturado{} para {dest}",
-                    plural(n, "link", "links"),
-                    if n == 1 { "" } else { "s" }
-                ),
-                false,
-            );
+    if let Some(mut r) = report(ui, engine.add_links(&urls, None, start)) {
+        // Copiar de novo o que já está na lista não merece aviso.
+        r.duplicates.clear();
+        let dest = if start { "a fila" } else { "o Coletor" };
+        if let Some((msg, alert)) = view::add_message(&r, dest) {
+            toast(ui, msg, alert);
         }
     }
 }

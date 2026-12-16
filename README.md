@@ -1,6 +1,15 @@
 # Vazão
 
-> Nome provisório. **Fase atual:** arquitetura (ainda sem código).
+> Nome provisório. **Fase atual:** 0, a base (`vz-core`). Veja o [roadmap](docs/ARQUITETURA.md#20-roadmap).
+
+## Desenvolvimento
+
+Precisa do Rust (toolchain MSVC) e do Visual Studio Build Tools com o workload "C++".
+
+```powershell
+cargo test --all
+cargo clippy --all-targets -- -D warnings
+```
 
 Gerenciador de downloads para desktop escrito em **Rust** com interface em **Slint**. Os objetivos são:
 

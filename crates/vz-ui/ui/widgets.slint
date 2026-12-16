@@ -1,0 +1,159 @@
+import { Theme } from "theme.slint";
+
+// Barra de progresso fina. `indeterminate` quando o tamanho é desconhecido.
+export component Bar inherits Rectangle {
+    in property <float> value;
+    in property <color> fill: Theme.accent;
+    in property <bool> indeterminate: false;
+    height: 3px;
+    border-radius: 1.5px;
+    background: Theme.track;
+    clip: true;
+    if !root.indeterminate: Rectangle {
+        x: 0;
+        width: parent.width * clamp(root.value, 0, 1);
+        background: root.fill;
+        border-radius: 1.5px;
+        animate width { duration: Theme.fast; }
+    }
+    if root.indeterminate: Rectangle {
+        width: parent.width * 0.25;
+        x: (parent.width * 1.25) * mod(animation-tick() / 1400ms, 1) - parent.width * 0.25;
+        background: root.fill;
+        border-radius: 1.5px;
+    }
+}
+
+// Botão de barra de ferramentas: texto, sem caixa até o hover.
+export component ToolButton inherits Rectangle {
+    in property <string> text;
+    in property <bool> enabled: true;
+    in property <bool> primary: false;
+    in property <string> tip;
+    callback clicked;
+    height: 28px;
+    min-width: label.preferred-width + 20px;
+    border-radius: Theme.radius;
+    background: root.primary ? (!root.enabled ? Theme.accent.with-alpha(0.35) : ta.pressed ? Theme.accent.darker(15%) : ta.has-hover ? Theme.accent.brighter(8%) : Theme.accent)
+        : (ta.pressed ? Theme.border : ta.has-hover && root.enabled ? Theme.hover : transparent);
+    animate background { duration: Theme.fast; }
+    label := Text {
+        text: root.text;
+        font-size: Theme.fs;
+        font-weight: root.primary ? 600 : 400;
+        color: root.primary ? Theme.accent-text.with-alpha(root.enabled ? 1 : 0.6) : root.enabled ? Theme.text : Theme.faint;
+        vertical-alignment: center;
+        horizontal-alignment: center;
+    }
+    ta := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: root.enabled ? pointer : default;
+        clicked => { root.clicked(); }
+    }
+}
+
+// Item da barra lateral, com marcador à esquerda quando ativo.
+export component NavItem inherits Rectangle {
+    in property <string> text;
+    in property <string> badge;
+    in property <bool> active;
+    callback clicked;
+    height: 32px;
+    border-radius: Theme.radius;
+    background: root.active ? Theme.hover : ta.has-hover ? Theme.hover.with-alpha(0.5) : transparent;
+    Rectangle {
+        x: 0;
+        width: 2px;
+        height: root.active ? 16px : 0px;
+        background: Theme.accent;
+        border-radius: 1px;
+        animate height { duration: Theme.fast; }
+    }
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 10px;
+        Text {
+            text: root.text;
+            font-size: Theme.fs;
+            font-weight: root.active ? 600 : 400;
+            color: root.active ? Theme.text : Theme.muted;
+            vertical-alignment: center;
+        }
+        Text {
+            text: root.badge;
+            font-size: Theme.fs-small;
+            color: Theme.faint;
+            vertical-alignment: center;
+            horizontal-alignment: right;
+        }
+    }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+// Um número com rótulo pequeno, para a barra de status.
+export component Stat inherits HorizontalLayout {
+    in property <string> label;
+    in property <string> value;
+    in property <color> value-color: Theme.text;
+    spacing: 6px;
+    Text { text: root.label; color: Theme.muted; font-size: Theme.fs-small; vertical-alignment: center; }
+    Text { text: root.value; color: root.value-color; font-size: Theme.fs-small; font-weight: 600; vertical-alignment: center; }
+}
+
+export component Divider inherits Rectangle {
+    height: 1px;
+    background: Theme.border;
+}
+
+// Linha de formulário: rótulo + descrição à esquerda, controle à direita.
+export component FormRow inherits HorizontalLayout {
+    in property <string> label;
+    in property <string> hint;
+    padding-top: 10px;
+    padding-bottom: 10px;
+    spacing: 24px;
+    VerticalLayout {
+        alignment: center;
+        spacing: 2px;
+        Text { text: root.label; color: Theme.text; font-size: Theme.fs; }
+        if root.hint != "": Text {
+            text: root.hint;
+            color: Theme.muted;
+            font-size: Theme.fs-small;
+            wrap: word-wrap;
+        }
+    }
+    @children
+}
+
+// Interruptor com a cor de destaque do app (o nativo usa a do sistema).
+export component Toggle inherits Rectangle {
+    in-out property <bool> checked;
+    callback toggled(bool);
+    width: 34px;
+    height: 18px;
+    border-radius: 9px;
+    background: root.checked ? Theme.accent : Theme.track;
+    border-width: root.checked ? 0px : 1px;
+    border-color: Theme.border;
+    animate background { duration: Theme.fast; }
+    Rectangle {
+        width: 12px;
+        height: 12px;
+        y: 3px;
+        x: root.checked ? parent.width - self.width - 3px : 3px;
+        border-radius: 6px;
+        background: root.checked ? Theme.accent-text : Theme.muted;
+        animate x { duration: Theme.fast; easing: ease-out; }
+    }
+    TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.checked = !root.checked;
+            root.toggled(root.checked);
+        }
+    }
+}

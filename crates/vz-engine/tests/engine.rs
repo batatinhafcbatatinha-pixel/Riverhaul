@@ -315,7 +315,9 @@ async fn forecast_uses_queue_simulation() {
             .any(|v| v.link.state == LinkState::Downloading && v.link.size.is_some())
     })
     .await;
-    // b ainda não tem tamanho: sem previsão honesta.
-    assert_eq!(e.forecast().unwrap().finish_in, None);
+    // b ainda não tem tamanho: a previsão existe, mas é um mínimo.
+    let f = e.forecast().unwrap();
+    assert!(f.partial);
+    assert!(f.finish_in.is_some());
     e.shutdown().await;
 }

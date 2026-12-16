@@ -101,7 +101,7 @@ O `vz-core` expõe uma única **fachada** (`Engine`) com comandos (`add_links`, 
 
 | Configuração | Padrão | Observação |
 |---|---|---|
-| Downloads simultâneos | 3 | Global |
+| Downloads simultâneos | 5 | Global; tem a opção "sem limite" (os limites por site continuam valendo) |
 | Conexões por arquivo | **Auto** (1 a 16) | Auto: aumenta enquanto a vazão sobe e para quando estabiliza |
 | Conexões por host | Definido pelo plugin | Muitos hosts limitam (ex.: 1 conexão no plano grátis) |
 | Limite de velocidade | Desligado | Token bucket global, com limite opcional por download e agenda ("ilimitado de madrugada") |
@@ -139,7 +139,7 @@ O modo **Auto** de conexões procura o ponto ótimo: a cada intervalo ele adicio
 - Entradas:
   - colar;
   - arrastar e soltar;
-  - **monitorar a área de transferência** (opcional);
+  - **capturar a área de transferência**, como no JDownloader: ligada por padrão e desligável. Pega só links de arquivo ou que algum plugin reconheça, inclusive de HTML copiado, e manda para o Coletor;
   - importar `.txt`, `.dlc`, `.crawljob`;
   - **Click'n'Load** na porta 9666, para que as extensões de navegador que já existem funcionem sem mudança;
   - API e CLI.

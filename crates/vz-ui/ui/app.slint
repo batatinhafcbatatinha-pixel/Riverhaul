@@ -1,0 +1,290 @@
+import { TextEdit, LineEdit, CheckBox, Button, Palette } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { NavItem, Stat, ToolButton, Divider } from "widgets.slint";
+import { DownloadsPage, LinkRow } from "downloads.slint";
+import { SettingsPage, Settings } from "settings.slint";
+
+export { Theme, LinkRow, Settings }
+
+// Diálogo para colar links.
+component AddDialog inherits Rectangle {
+    in-out property <string> links;
+    in-out property <string> package;
+    in-out property <bool> start-now: true;
+    in property <int> count;
+    callback confirm();
+    callback cancel();
+    callback text-changed(string);
+
+    background: #00000066;
+    init => { te.focus(); }
+    TouchArea { } // bloqueia cliques no fundo
+
+    Rectangle {
+        width: 560px;
+        height: 380px;
+        background: Theme.surface;
+        border-radius: 6px;
+        border-width: 1px;
+        border-color: Theme.border;
+        drop-shadow-blur: 24px;
+        drop-shadow-color: #00000040;
+
+        VerticalLayout {
+            padding: 20px;
+            spacing: 12px;
+            Text { text: "Adicionar links"; color: Theme.text; font-size: 16px; font-weight: 600; }
+            Text {
+                text: "Um por linha. Partes de um mesmo arquivo (.part1.rar, .001…) viram um pacote só.";
+                color: Theme.muted;
+                font-size: Theme.fs-small;
+                wrap: word-wrap;
+            }
+            te := TextEdit {
+                vertical-stretch: 1;
+                text <=> root.links;
+                font-size: 12px;
+                edited(t) => { root.text-changed(t); }
+            }
+            HorizontalLayout {
+                spacing: 8px;
+                LineEdit {
+                    placeholder-text: "Nome do pacote (opcional: agrupa tudo junto)";
+                    text <=> root.package;
+                }
+                CheckBox { text: "Iniciar já"; checked <=> root.start-now; }
+            }
+            HorizontalLayout {
+                spacing: 8px;
+                Text {
+                    text: root.count == 0 ? "Nenhum link reconhecido" : root.count == 1 ? "1 link" : root.count + " links";
+                    color: root.count == 0 ? Theme.faint : Theme.muted;
+                    font-size: Theme.fs-small;
+                    vertical-alignment: center;
+                }
+                Rectangle { horizontal-stretch: 1; }
+                ToolButton { text: "Cancelar"; clicked => { root.cancel(); } }
+                ToolButton { text: "Adicionar"; primary: true; enabled: root.count > 0; clicked => { root.confirm(); } }
+            }
+        }
+    }
+}
+
+// Aviso que some sozinho, no canto inferior.
+component Toast inherits Rectangle {
+    in property <string> text;
+    in property <bool> error;
+    height: 34px;
+    width: label.preferred-width + 32px;
+    border-radius: 4px;
+    background: Theme.dark ? #2a2c2f : #2a2b2a;
+    border-width: 1px;
+    border-color: root.error ? Theme.err : transparent;
+    label := Text {
+        text: root.text;
+        color: #f2f2ef;
+        font-size: Theme.fs-small;
+        vertical-alignment: center;
+    }
+}
+
+export component AppWindow inherits Window {
+    in property <string> title-text: "Vazão";
+    title: root.title-text;
+    preferred-width: 1180px;
+    preferred-height: 720px;
+    min-width: 900px;
+    min-height: 520px;
+    background: Theme.bg;
+    default-font-family: "Segoe UI";
+    default-font-size: 13px;
+
+    in-out property <int> page: 0;
+
+    // 0 = sistema, 1 = claro, 2 = escuro. Os controles nativos acompanham.
+    public function apply-theme(m: int) {
+        Theme.mode = m;
+        Palette.color-scheme = m == 1 ? ColorScheme.light : m == 2 ? ColorScheme.dark : ColorScheme.unknown;
+    }
+
+    // Downloads
+    in property <[LinkRow]> rows;
+    in property <int> total-count;
+    in property <[string]> sort-options;
+    in-out property <int> sort-index;
+    in-out property <string> search;
+    in property <bool> has-selection;
+    in property <string> nav-badge;
+    in property <string> collector-badge;
+    in property <bool> clipboard-on;
+
+    // Barra de status
+    in property <string> total-speed: "0 B/s";
+    in property <string> active-text: "0";
+    in property <string> queued-text: "0";
+    in property <string> finish-text: "—";
+    in property <string> free-text: "—";
+    in property <string> limit-text: "";
+
+    // Configurações
+    in-out property <Settings> settings;
+    in-out property <string> saved-note;
+
+    // Diálogo e avisos
+    in-out property <bool> show-add;
+    in-out property <string> add-text;
+    in-out property <string> add-package;
+    in-out property <bool> add-start: true;
+    in property <int> add-count;
+    in-out property <string> toast;
+    in-out property <bool> toast-error;
+
+    callback add-open();
+    callback add-text-changed(string);
+    callback add-confirm();
+    callback paste();
+    callback start-selected();
+    callback pause-selected();
+    callback remove-selected();
+    callback start-all();
+    callback pause-all();
+    callback clear-finished();
+    callback sort-changed(int);
+    callback search-changed(string);
+    callback row-pressed(int, bool);
+    callback row-opened(int);
+    callback select-all();
+    callback page-changed();
+    callback pick-folder();
+    callback save-settings(Settings);
+
+    forward-focus: keys;
+    keys := FocusScope {
+        key-pressed(e) => {
+            if e.modifiers.control && (e.text == "v" || e.text == "V") {
+                root.paste();
+                return accept;
+            }
+            if e.modifiers.control && (e.text == "a" || e.text == "A") && root.page != 1 {
+                root.select-all();
+                return accept;
+            }
+            if e.text == Key.Delete && root.page != 1 && root.has-selection {
+                root.remove-selected();
+                return accept;
+            }
+            if e.text == Key.Escape && root.show-add {
+                root.show-add = false;
+                return accept;
+            }
+            reject
+        }
+
+        HorizontalLayout {
+            // Barra lateral
+            Rectangle {
+                width: 196px;
+                background: Theme.sidebar;
+                VerticalLayout {
+                    padding: 10px;
+                    padding-top: 16px;
+                    spacing: 2px;
+                    HorizontalLayout {
+                        padding-left: 12px;
+                        padding-bottom: 14px;
+                        spacing: 8px;
+                        Rectangle {
+                            width: 14px;
+                            height: 14px;
+                            y: 3px;
+                            border-radius: 3px;
+                            background: Theme.accent;
+                            Rectangle { x: 4px; y: 3px; width: 6px; height: 8px; background: Theme.sidebar; border-radius: 1px; }
+                        }
+                        Text { text: "Vazão"; color: Theme.text; font-size: 15px; font-weight: 700; }
+                    }
+                    NavItem { text: "Downloads"; badge: root.nav-badge; active: root.page == 0; clicked => { root.page = 0; root.page-changed(); keys.focus(); } }
+                    NavItem { text: "Coletor"; badge: root.collector-badge; active: root.page == 2; clicked => { root.page = 2; root.page-changed(); keys.focus(); } }
+                    NavItem { text: "Configurações"; active: root.page == 1; clicked => { root.page = 1; root.page-changed(); } }
+                    Rectangle { vertical-stretch: 1; }
+                    HorizontalLayout {
+                        padding-left: 12px;
+                        Text {
+                            text: root.limit-text;
+                            color: Theme.warn;
+                            font-size: Theme.fs-small;
+                        }
+                    }
+                }
+            }
+            Rectangle { width: 1px; background: Theme.border; }
+
+            VerticalLayout {
+                if root.page == 0 || root.page == 2: DownloadsPage {
+                    collector: root.page == 2;
+                    clipboard-on: root.clipboard-on;
+                    vertical-stretch: 1;
+                    rows: root.rows;
+                    total-count: root.total-count;
+                    sort-options: root.sort-options;
+                    sort-index <=> root.sort-index;
+                    search <=> root.search;
+                    has-selection: root.has-selection;
+                    add => { root.add-open(); }
+                    start-selected => { root.start-selected(); }
+                    pause-selected => { root.pause-selected(); }
+                    remove-selected => { root.remove-selected(); }
+                    start-all => { root.start-all(); }
+                    pause-all => { root.pause-all(); }
+                    clear-finished => { root.clear-finished(); }
+                    sort-changed(i) => { root.sort-changed(i); keys.focus(); }
+                    search-changed(t) => { root.search-changed(t); }
+                    row-pressed(id, add) => { root.row-pressed(id, add); keys.focus(); }
+                    row-opened(id) => { root.row-opened(id); }
+                }
+                if root.page == 1: SettingsPage {
+                    vertical-stretch: 1;
+                    s <=> root.settings;
+                    saved-note: root.saved-note;
+                    pick-folder => { root.pick-folder(); }
+                    save(s) => { root.save-settings(s); }
+                }
+                Divider { }
+                // Barra de status
+                Rectangle {
+                    height: 30px;
+                    background: Theme.bg;
+                    HorizontalLayout {
+                        padding-left: 16px;
+                        padding-right: 16px;
+                        spacing: 22px;
+                        Stat { label: "Velocidade"; value: root.total-speed; value-color: Theme.accent; }
+                        Stat { label: "Baixando"; value: root.active-text; }
+                        Stat { label: "Na fila"; value: root.queued-text; }
+                        Stat { label: "Termina"; value: root.finish-text; }
+                        Rectangle { horizontal-stretch: 1; }
+                        Stat { label: "Livre no destino"; value: root.free-text; }
+                    }
+                }
+            }
+        }
+
+        if root.show-add: AddDialog {
+            width: parent.width;
+            height: parent.height;
+            links <=> root.add-text;
+            package <=> root.add-package;
+            start-now <=> root.add-start;
+            count: root.add-count;
+            text-changed(t) => { root.add-text-changed(t); }
+            confirm => { root.add-confirm(); keys.focus(); }
+            cancel => { root.show-add = false; keys.focus(); }
+        }
+        if root.toast != "": Toast {
+            x: parent.width - self.width - 16px;
+            y: parent.height - self.height - 42px;
+            text: root.toast;
+            error: root.toast-error;
+        }
+    }
+}

@@ -18,6 +18,11 @@ pub struct Resolved {
 pub trait Resolver: Send + Sync {
     async fn resolve(&self, link: &Link) -> Result<Resolved, String>;
 
+    /// O plugin reconhece esta URL (usado ao capturar a área de transferência).
+    fn accepts(&self, _url: &str) -> bool {
+        false
+    }
+
     /// Downloads simultâneos permitidos no host.
     fn host_slots(&self, _host: &str) -> Option<usize> {
         None
@@ -35,6 +40,27 @@ impl Resolver for Direct {
             ..Resolved::default()
         })
     }
+}
+
+/// Extensões que indicam um arquivo para baixar (e não uma página).
+const FILE_EXTS: &[&str] = &[
+    "7z", "aac", "apk", "avi", "bin", "bz2", "cbr", "cbz", "chd", "deb", "dmg", "doc", "docx",
+    "epub", "exe", "flac", "gz", "img", "iso", "jar", "m4a", "m4v", "mkv", "mobi", "mov", "mp3",
+    "mp4", "msi", "nsp", "ogg", "opus", "pdf", "pkg", "ppt", "pptx", "rar", "rpm", "srt", "tar",
+    "tgz", "torrent", "ts", "txz", "wav", "webm", "wmv", "xci", "xls", "xlsx", "xz", "z64", "zip",
+    "zst",
+];
+
+/// A URL aponta para um arquivo (pela extensão, inclusive .part1.rar,
+/// .001, .r00). Páginas comuns (.html, sem extensão) ficam de fora.
+pub fn looks_like_file(url: &str) -> bool {
+    let name = name_from_url(url).to_ascii_lowercase();
+    let Some((_, ext)) = name.rsplit_once('.') else {
+        return false;
+    };
+    FILE_EXTS.contains(&ext)
+        || (ext.len() == 3 && ext.chars().all(|c| c.is_ascii_digit()))
+        || (ext.len() == 3 && ext.starts_with('r') && ext[1..].chars().all(|c| c.is_ascii_digit()))
 }
 
 /// Nome do arquivo a partir da URL: último segmento do caminho, decodificado.
@@ -80,6 +106,17 @@ fn percent_decode(s: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn file_like_urls() {
+        assert!(looks_like_file("https://h.com/a/Filme.mkv?token=1"));
+        assert!(looks_like_file("https://h.com/x.part2.rar"));
+        assert!(looks_like_file("https://h.com/x.7z.001"));
+        assert!(looks_like_file("https://h.com/x.r05"));
+        assert!(!looks_like_file("https://h.com/noticia.html"));
+        assert!(!looks_like_file("https://h.com/watch?v=abc"));
+        assert!(!looks_like_file("https://h.com/"));
+    }
 
     #[test]
     fn names() {

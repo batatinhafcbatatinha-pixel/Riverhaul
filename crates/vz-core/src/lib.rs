@@ -18,7 +18,11 @@ pub use error::{Error, Result};
 use std::path::PathBuf;
 
 /// Pasta de dados do programa (`%APPDATA%\Vazao` no Windows).
+/// A variável `VAZAO_DATA_DIR` troca o local (testes, versão portátil).
 pub fn data_dir() -> PathBuf {
+    if let Some(d) = std::env::var_os("VAZAO_DATA_DIR").filter(|d| !d.is_empty()) {
+        return PathBuf::from(d);
+    }
     dirs::config_dir()
         .unwrap_or_else(|| PathBuf::from("."))
         .join("Vazao")

@@ -1,0 +1,36 @@
+// Tokens de design. Nenhuma tela usa cor fixa: tudo vem daqui.
+// Paleta neutra quente + um único destaque (verde-azulado). Estados em tons
+// dessaturados para não brigar com o conteúdo.
+
+import { Palette } from "std-widgets.slint";
+
+export global Theme {
+    // 0 = seguir o sistema, 1 = claro, 2 = escuro
+    in-out property <int> mode: 0;
+    out property <bool> dark: mode == 0 ? Palette.color-scheme == ColorScheme.dark : mode == 2;
+
+    out property <color> bg: dark ? #161718 : #f4f4f2;
+    out property <color> sidebar: dark ? #111213 : #ebebe8;
+    out property <color> surface: dark ? #1d1e20 : #ffffff;
+    out property <color> surface-alt: dark ? #222326 : #f9f9f7;
+    out property <color> hover: dark ? #26282b : #f0f0ec;
+    out property <color> selected: dark ? #1f3233 : #e1eeee;
+    out property <color> border: dark ? #2c2e31 : #e0e0dc;
+    out property <color> text: dark ? #e6e6e3 : #1c1c1b;
+    out property <color> muted: dark ? #8e8f8b : #6a6b67;
+    out property <color> faint: dark ? #5d5e5b : #a3a49f;
+    out property <color> accent: dark ? #5bb0b2 : #1f7476;
+    out property <color> accent-text: dark ? #0f1414 : #ffffff;
+    out property <color> track: dark ? #2b2d30 : #e6e6e2;
+    out property <color> ok: dark ? #86b886 : #3a7a3d;
+    out property <color> warn: dark ? #d6a75b : #93650f;
+    out property <color> err: dark ? #dc7b72 : #ad372d;
+
+    out property <length> radius: 4px;
+    out property <length> row-h: 46px;
+    out property <duration> fast: 140ms;
+
+    out property <length> fs-small: 11.5px;
+    out property <length> fs: 13px;
+    out property <length> fs-title: 18px;
+}

@@ -71,8 +71,8 @@ impl SpeedMeter {
             let d = secs(self.mean);
             return Some((d, d));
         }
-        let fast = self.mean + sd;
-        let slow = (self.mean - sd).max(self.mean * 0.25);
+        let fast = self.mean + sd / 2.0;
+        let slow = (self.mean - sd / 2.0).max(self.mean * 0.25);
         Some((secs(fast), secs(slow)))
     }
 }

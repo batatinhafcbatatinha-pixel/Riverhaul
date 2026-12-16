@@ -36,12 +36,15 @@ pub enum ExtractWorkers {
     },
 }
 
+/// Teto para um número fixo de downloads simultâneos.
+pub const MAX_PARALLEL: u16 = 999;
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Config {
     pub download_dir: PathBuf,
-    /// Downloads ao mesmo tempo.
-    pub max_parallel: u8,
+    /// Downloads ao mesmo tempo; 0 = sem limite.
+    pub max_parallel: u16,
     pub connections: Connections,
     /// Limite global em bytes/s; `None` = sem limite.
     pub speed_limit: Option<u64>,
@@ -69,12 +72,12 @@ impl Default for Config {
     fn default() -> Self {
         Self {
             download_dir: dirs::download_dir().unwrap_or_else(|| PathBuf::from("Downloads")),
-            max_parallel: 3,
+            max_parallel: 5,
             connections: Connections::Auto,
             speed_limit: None,
             sort: SortKey::Manual,
             autostart: false,
-            watch_clipboard: false,
+            watch_clipboard: true,
             extract: true,
             extract_workers: ExtractWorkers::Auto {
                 max_cpu_percent: 70,
@@ -95,9 +98,16 @@ impl Default for Config {
 }
 
 impl Config {
+    /// Vagas de download; None = sem limite.
+    pub fn parallel_slots(&self) -> Option<usize> {
+        (self.max_parallel > 0).then_some(self.max_parallel as usize)
+    }
+
     /// Corrige valores fora da faixa em vez de recusar o arquivo inteiro.
     pub fn normalized(mut self) -> Self {
-        self.max_parallel = self.max_parallel.clamp(1, 32);
+        if self.max_parallel > MAX_PARALLEL {
+            self.max_parallel = MAX_PARALLEL;
+        }
         if let Connections::Fixed(n) = self.connections {
             self.connections = Connections::Fixed(n.clamp(1, 32));
         }
@@ -172,11 +182,11 @@ mod tests {
         let p = d.path().join("c.toml");
         std::fs::write(
             &p,
-            "max_parallel = 200\nspeed_limit = 0\ntheme = \"light\"\n",
+            "max_parallel = 5000\nspeed_limit = 0\ntheme = \"light\"\n",
         )
         .unwrap();
         let c = Config::load(&p).unwrap();
-        assert_eq!(c.max_parallel, 32);
+        assert_eq!(c.max_parallel, MAX_PARALLEL);
         assert_eq!(c.speed_limit, None);
         assert_eq!(c.theme, Theme::Light);
         assert_eq!(c.api_port, Config::default().api_port);

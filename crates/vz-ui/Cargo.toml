@@ -1,0 +1,23 @@
+[package]
+name = "vz-ui"
+description = "Interface desktop do Vazão (Slint)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[[bin]]
+name = "vazao"
+path = "src/main.rs"
+
+[dependencies]
+arboard = { version = "3", default-features = false }
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+fs2 = "0.4"
+rfd = "0.15"
+slint = "1.19"
+tokio = { version = "1", features = ["rt-multi-thread", "time", "sync"] }
+vz-engine = { path = "../vz-engine" }
+
+[build-dependencies]
+slint-build = "1.19"

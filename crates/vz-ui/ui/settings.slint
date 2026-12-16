@@ -1,0 +1,155 @@
+import { LineEdit, ComboBox, SpinBox, ScrollView, Button } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { FormRow, Divider, ToolButton, Toggle } from "widgets.slint";
+
+export struct Settings {
+    download-dir: string,
+    max-parallel: int,
+    unlimited-parallel: bool,
+    // índice em ["Automático", "1", "2", "4", "8", "16"]
+    connections: int,
+    // MB/s; vazio = sem limite
+    speed-limit: string,
+    theme: int,
+    autostart: bool,
+    watch-clipboard: bool,
+    extract: bool,
+    verify-hash: bool,
+    defender: bool,
+    notify-finished: bool,
+    notify-failed: bool,
+}
+
+component Section inherits VerticalLayout {
+    in property <string> title;
+    spacing: 0px;
+    padding-top: 18px;
+    Text {
+        text: root.title;
+        color: Theme.muted;
+        font-size: Theme.fs-small;
+        font-weight: 600;
+        letter-spacing: 0.4px;
+    }
+    Rectangle { height: 6px; }
+    @children
+}
+
+export component SettingsPage inherits Rectangle {
+    in-out property <Settings> s;
+    in property <string> saved-note;
+    callback pick-folder();
+    callback save(Settings);
+
+    background: Theme.surface;
+
+    ScrollView {
+        VerticalLayout {
+            padding: 28px;
+            padding-top: 20px;
+            max-width: 760px;
+            alignment: start;
+
+            HorizontalLayout {
+                Text { text: "Configurações"; color: Theme.text; font-size: Theme.fs-title; font-weight: 600; vertical-alignment: center; }
+                Rectangle { horizontal-stretch: 1; }
+                Text { text: root.saved-note; color: Theme.ok; font-size: Theme.fs-small; vertical-alignment: center; }
+                Rectangle { width: 12px; }
+                ToolButton { text: "Salvar"; primary: true; clicked => { root.save(root.s); } }
+            }
+
+            Section {
+                title: "DOWNLOADS";
+                FormRow {
+                    label: "Pasta de destino";
+                    hint: "Cada pacote ganha uma subpasta aqui.";
+                    HorizontalLayout {
+                        spacing: 6px;
+                        width: 380px;
+                        LineEdit { text <=> root.s.download-dir; }
+                        Button { text: "Escolher…"; clicked => { root.pick-folder(); } }
+                    }
+                }
+                Divider { }
+                FormRow {
+                    label: "Downloads ao mesmo tempo";
+                    hint: "Quantos arquivos baixam em paralelo. Limites de cada site continuam valendo.";
+                    HorizontalLayout {
+                        spacing: 12px;
+                        alignment: end;
+                        SpinBox { width: 120px; minimum: 1; maximum: 999; enabled: !root.s.unlimited-parallel; value <=> root.s.max-parallel; }
+                        Text { text: "Sem limite"; color: Theme.text; font-size: Theme.fs; vertical-alignment: center; }
+                        Toggle { y: (parent.height - self.height) / 2; checked <=> root.s.unlimited-parallel; }
+                    }
+                }
+                Divider { }
+                FormRow {
+                    label: "Conexões por arquivo";
+                    hint: "Automático aumenta enquanto a velocidade melhora.";
+                    ComboBox { width: 160px; model: ["Automático", "1", "2", "4", "8", "16"]; current-index <=> root.s.connections; }
+                }
+                Divider { }
+                FormRow {
+                    label: "Limite de velocidade (MB/s)";
+                    hint: "Deixe vazio para não limitar. Vale na hora.";
+                    LineEdit { width: 120px; placeholder-text: "sem limite"; text <=> root.s.speed-limit; input-type: decimal; }
+                }
+                Divider { }
+                FormRow {
+                    label: "Começar assim que coletar";
+                    hint: "Links adicionados entram direto na fila.";
+                    Toggle { y: (parent.height - self.height) / 2; checked <=> root.s.autostart; }
+                }
+                Divider { }
+                FormRow {
+                    label: "Capturar links copiados";
+                    hint: "Como no JDownloader: links de arquivos copiados vão sozinhos para o Coletor.";
+                    Toggle { y: (parent.height - self.height) / 2; checked <=> root.s.watch-clipboard; }
+                }
+            }
+
+            Section {
+                title: "DEPOIS DO DOWNLOAD";
+                FormRow {
+                    label: "Conferir hash";
+                    hint: "Quando o site ou o pacote informa MD5/SHA.";
+                    Toggle { y: (parent.height - self.height) / 2; checked <=> root.s.verify-hash; }
+                }
+                Divider { }
+                FormRow {
+                    label: "Analisar com o Windows Defender";
+                    hint: "Arquivos com ameaça vão para a quarentena.";
+                    Toggle { y: (parent.height - self.height) / 2; checked <=> root.s.defender; }
+                }
+                Divider { }
+                FormRow {
+                    label: "Extrair arquivos compactados";
+                    hint: "zip, 7z e rar, inclusive em partes.";
+                    Toggle { y: (parent.height - self.height) / 2; checked <=> root.s.extract; }
+                }
+            }
+
+            Section {
+                title: "AVISOS E APARÊNCIA";
+                FormRow {
+                    label: "Avisar quando terminar";
+                    Toggle { y: (parent.height - self.height) / 2; checked <=> root.s.notify-finished; }
+                }
+                Divider { }
+                FormRow {
+                    label: "Avisar quando falhar";
+                    Toggle { y: (parent.height - self.height) / 2; checked <=> root.s.notify-failed; }
+                }
+                Divider { }
+                FormRow {
+                    label: "Tema";
+                    ComboBox {
+                        width: 160px;
+                        model: ["Seguir o sistema", "Claro", "Escuro"];
+                        current-index <=> root.s.theme;
+                    }
+                }
+            }
+        }
+    }
+}

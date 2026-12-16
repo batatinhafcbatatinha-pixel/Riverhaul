@@ -4,7 +4,7 @@ use thiserror::Error;
 pub enum NetError {
     #[error("o servidor respondeu HTTP {0}")]
     Http(u16),
-    #[error("falha de rede: {0}")]
+    #[error("{}", describe(.0))]
     Request(#[from] reqwest::Error),
     #[error("erro ao gravar no disco: {0}")]
     Io(#[from] std::io::Error),
@@ -12,6 +12,38 @@ pub enum NetError {
     RemoteChanged,
     #[error("{0}")]
     Protocol(String),
+}
+
+/// Erro de rede em português, sem jargão da biblioteca.
+fn describe(e: &reqwest::Error) -> String {
+    let chain = {
+        let mut s = String::new();
+        let mut cur: Option<&dyn std::error::Error> = Some(e);
+        while let Some(c) = cur {
+            s.push_str(&c.to_string().to_lowercase());
+            s.push(' ');
+            cur = c.source();
+        }
+        s
+    };
+    let host = e.url().and_then(|u| u.host_str()).unwrap_or("o servidor");
+    if e.is_timeout() {
+        format!("{host} demorou demais para responder")
+    } else if chain.contains("dns") || chain.contains("resolve") || chain.contains("no such host") {
+        format!("endereço não encontrado ({host})")
+    } else if chain.contains("certificate") || chain.contains("tls") {
+        format!("conexão segura com {host} falhou (certificado)")
+    } else if e.is_connect() {
+        if chain.contains("refused") || chain.contains("recus") || chain.contains("10061") {
+            format!("{host} recusou a conexão")
+        } else {
+            format!("não foi possível conectar a {host}")
+        }
+    } else if e.is_body() || e.is_decode() {
+        format!("a conexão com {host} caiu no meio do download")
+    } else {
+        format!("falha de rede com {host}")
+    }
 }
 
 impl NetError {

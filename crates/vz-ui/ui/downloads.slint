@@ -1,0 +1,242 @@
+import { ListView, LineEdit, ComboBox } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { Bar, ToolButton } from "widgets.slint";
+
+export struct LinkRow {
+    id: int,
+    name: string,
+    package: string,
+    host: string,
+    // collected, queued, waiting, downloading, paused, verifying, extracting, finished, failed, skipped
+    state: string,
+    status: string,
+    progress: float,
+    known-size: bool,
+    sizes: string,
+    speed: string,
+    eta: string,
+    priority: int,
+    selected: bool,
+}
+
+component Header inherits Rectangle {
+    height: 28px;
+    HorizontalLayout {
+        padding-left: 16px;
+        padding-right: 16px;
+        spacing: 16px;
+        Text { text: "Nome"; color: Theme.faint; font-size: Theme.fs-small; vertical-alignment: center; horizontal-stretch: 1; }
+        Text { text: "Estado"; color: Theme.faint; font-size: Theme.fs-small; vertical-alignment: center; width: 190px; }
+        Text { text: "Progresso"; color: Theme.faint; font-size: Theme.fs-small; vertical-alignment: center; width: 200px; }
+        Text { text: "Velocidade"; color: Theme.faint; font-size: Theme.fs-small; vertical-alignment: center; width: 84px; horizontal-alignment: right; }
+        Text { text: "Restante"; color: Theme.faint; font-size: Theme.fs-small; vertical-alignment: center; width: 92px; horizontal-alignment: right; }
+    }
+    Rectangle { y: parent.height - 1px; height: 1px; background: Theme.border; }
+}
+
+component Row inherits Rectangle {
+    in property <LinkRow> item;
+    in property <bool> odd;
+    callback pressed(bool /* adicionar à seleção */);
+    callback double-clicked;
+
+    height: Theme.row-h;
+    background: root.item.selected ? Theme.selected : ta.has-hover ? Theme.hover : odd ? Theme.surface-alt : Theme.surface;
+
+    property <color> state-color: item.state == "finished" ? Theme.ok
+        : item.state == "failed" ? Theme.err
+        : item.state == "waiting" || item.state == "skipped" ? Theme.warn
+        : item.state == "downloading" || item.state == "verifying" || item.state == "extracting" ? Theme.accent
+        : Theme.muted;
+
+    HorizontalLayout {
+        padding-left: 16px;
+        padding-right: 16px;
+        spacing: 16px;
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            spacing: 2px;
+            HorizontalLayout {
+                spacing: 6px;
+                if item.priority > 0: Text { text: "▲"; color: Theme.warn; font-size: 9px; vertical-alignment: center; }
+                if item.priority < 0: Text { text: "▼"; color: Theme.faint; font-size: 9px; vertical-alignment: center; }
+                Text {
+                    text: item.name;
+                    color: Theme.text;
+                    font-size: Theme.fs;
+                    overflow: elide;
+                    horizontal-stretch: 1;
+                }
+            }
+            Text {
+                text: item.package + "  ·  " + item.host;
+                color: Theme.muted;
+                font-size: Theme.fs-small;
+                overflow: elide;
+            }
+        }
+        HorizontalLayout {
+            width: 190px;
+            spacing: 7px;
+            alignment: start;
+            Rectangle {
+                y: (parent.height - self.height) / 2;
+                width: 6px;
+                height: 6px;
+                border-radius: 3px;
+                background: root.state-color;
+            }
+            Text {
+                text: item.status;
+                color: item.state == "failed" ? Theme.err : Theme.text;
+                font-size: Theme.fs-small;
+                vertical-alignment: center;
+                overflow: elide;
+                width: 177px;
+            }
+        }
+        VerticalLayout {
+            width: 200px;
+            alignment: center;
+            spacing: 5px;
+            Bar {
+                value: item.progress;
+                indeterminate: !item.known-size && item.state == "downloading";
+                fill: item.state == "finished" ? Theme.ok : item.state == "failed" ? Theme.err : item.state == "paused" ? Theme.faint : Theme.accent;
+            }
+            Text { text: item.sizes; color: Theme.muted; font-size: Theme.fs-small; }
+        }
+        Text {
+            width: 84px;
+            text: item.speed;
+            color: Theme.text;
+            font-size: Theme.fs-small;
+            horizontal-alignment: right;
+            vertical-alignment: center;
+        }
+        Text {
+            width: 92px;
+            text: item.eta;
+            color: Theme.muted;
+            font-size: Theme.fs-small;
+            horizontal-alignment: right;
+            vertical-alignment: center;
+        }
+    }
+    ta := TouchArea {
+        pointer-event(e) => {
+            if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
+                root.pressed(e.modifiers.control || e.modifiers.shift);
+            }
+        }
+        double-clicked => { root.double-clicked(); }
+    }
+}
+
+export component DownloadsPage inherits Rectangle {
+    in property <[LinkRow]> rows;
+    in property <int> total-count;
+    in property <[string]> sort-options;
+    in-out property <int> sort-index;
+    in-out property <string> search;
+    in property <bool> has-selection;
+    // Tela do coletor: links capturados que ainda não foram para a fila.
+    in property <bool> collector;
+    in property <bool> clipboard-on;
+
+    callback add();
+    callback start-selected();
+    callback pause-selected();
+    callback remove-selected();
+    callback start-all();
+    callback pause-all();
+    callback clear-finished();
+    callback sort-changed(int);
+    callback search-changed(string);
+    callback row-pressed(int /* id */, bool);
+    callback row-opened(int /* id */);
+
+    background: Theme.surface;
+
+    VerticalLayout {
+        // Barra de ferramentas
+        HorizontalLayout {
+            padding: 12px;
+            padding-left: 16px;
+            spacing: 4px;
+            height: 52px;
+            ToolButton { text: "Adicionar links"; primary: true; clicked => { root.add(); } }
+            Rectangle { width: 8px; }
+            ToolButton { text: root.collector ? "Baixar selecionados" : "Iniciar"; enabled: root.has-selection; clicked => { root.start-selected(); } }
+            if !root.collector: ToolButton { text: "Pausar"; enabled: root.has-selection; clicked => { root.pause-selected(); } }
+            ToolButton { text: "Remover"; enabled: root.has-selection; clicked => { root.remove-selected(); } }
+            Rectangle { width: 1px; background: Theme.border; }
+            ToolButton { text: root.collector ? "Baixar todos" : "Retomar tudo"; enabled: root.total-count > 0; clicked => { root.start-all(); } }
+            if !root.collector: ToolButton { text: "Pausar tudo"; clicked => { root.pause-all(); } }
+            if !root.collector: ToolButton { text: "Limpar concluídos"; clicked => { root.clear-finished(); } }
+            Rectangle { horizontal-stretch: 1; }
+        }
+        // Busca e ordem
+        HorizontalLayout {
+            padding-left: 16px;
+            padding-right: 16px;
+            padding-bottom: 8px;
+            spacing: 8px;
+            LineEdit {
+                horizontal-stretch: 1;
+                max-width: 320px;
+                placeholder-text: "Buscar por nome, site ou pacote";
+                text <=> root.search;
+                edited(t) => { root.search-changed(t); }
+            }
+            Rectangle { horizontal-stretch: 1; }
+            Text { text: "Ordem de download"; color: Theme.muted; font-size: Theme.fs-small; vertical-alignment: center; }
+            ComboBox {
+                width: 190px;
+                model: root.sort-options;
+                current-index <=> root.sort-index;
+                selected => { root.sort-changed(self.current-index); }
+            }
+        }
+        Header { }
+        if root.total-count == 0: Rectangle {
+            vertical-stretch: 1;
+            VerticalLayout {
+                alignment: center;
+                spacing: 6px;
+                Text {
+                    text: root.collector ? "O coletor está vazio" : "Nenhum download na lista";
+                    color: Theme.text;
+                    font-size: 15px;
+                    horizontal-alignment: center;
+                }
+                Text {
+                    text: root.collector
+                        ? (root.clipboard-on ? "Links de arquivos que você copiar aparecem aqui automaticamente." : "A captura da área de transferência está desligada (Configurações).")
+                        : "Copie links e pressione Ctrl+V aqui, ou use \"Adicionar links\".";
+                    color: Theme.muted;
+                    font-size: Theme.fs;
+                    horizontal-alignment: center;
+                }
+            }
+        }
+        if root.total-count > 0 && root.rows.length == 0: Rectangle {
+            vertical-stretch: 1;
+            Text {
+                text: "Nada corresponde a \"" + root.search + "\"";
+                color: Theme.muted;
+                font-size: Theme.fs;
+            }
+        }
+        if root.rows.length > 0: ListView {
+            vertical-stretch: 1;
+            for row[i] in root.rows: Row {
+                item: row;
+                odd: mod(i, 2) == 1;
+                pressed(add) => { root.row-pressed(row.id, add); }
+                double-clicked => { root.row-opened(row.id); }
+            }
+        }
+    }
+}

@@ -1,0 +1,5 @@
+/target
+**/*.rs.bk
+*.vzpart
+*.vzpart.json
+.env

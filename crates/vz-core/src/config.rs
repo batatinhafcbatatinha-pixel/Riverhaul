@@ -98,7 +98,7 @@ impl Default for Config {
 }
 
 impl Config {
-    /// Vagas de download; None = sem limite.
+    /// Vagas de download; `None` = sem limite.
     pub fn parallel_slots(&self) -> Option<usize> {
         (self.max_parallel > 0).then_some(self.max_parallel as usize)
     }

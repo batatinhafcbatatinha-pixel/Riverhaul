@@ -51,8 +51,8 @@ const FILE_EXTS: &[&str] = &[
     "zst",
 ];
 
-/// A URL aponta para um arquivo (pela extensão, inclusive .part1.rar,
-/// .001, .r00). Páginas comuns (.html, sem extensão) ficam de fora.
+/// A URL aponta para um arquivo (pela extensão, inclusive `.part1.rar`,
+/// `.001`, `.r00`). Páginas comuns (`.html`, sem extensão) ficam de fora.
 pub fn looks_like_file(url: &str) -> bool {
     let name = name_from_url(url).to_ascii_lowercase();
     let Some((_, ext)) = name.rsplit_once('.') else {

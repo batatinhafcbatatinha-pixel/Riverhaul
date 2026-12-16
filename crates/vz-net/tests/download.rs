@@ -60,7 +60,7 @@ async fn ranged(State(s): State<Arc<Srv>>, h: HeaderMap) -> Response {
     let (data, etag) = s.data.lock().unwrap().clone();
     let if_range_ok = h
         .get(header::IF_RANGE)
-        .map_or(true, |v| v.to_str().unwrap() == etag);
+        .is_none_or(|v| v.to_str().unwrap() == etag);
     match parse_range(&h, data.len()).filter(|_| if_range_ok) {
         Some((a, b)) => Response::builder()
             .status(StatusCode::PARTIAL_CONTENT)

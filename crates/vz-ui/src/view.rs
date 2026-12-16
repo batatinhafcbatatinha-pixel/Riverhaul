@@ -1,7 +1,7 @@
 //! Conversão do estado do engine em texto e linhas para a interface.
 //! Sem dependência de Slint além dos tipos gerados, e com testes.
 
-use crate::{LinkRow, Settings};
+use crate::{LinkRow, PluginRow, Settings};
 use std::path::Path;
 use std::time::Duration;
 use vz_engine::vz_core::config::{Config, Connections, DuplicateAction, Theme};
@@ -119,6 +119,53 @@ pub fn space_text(name: &str, pending: usize, need: u64, free: u64, dir: &Path) 
         human_size(need),
         human_size(free)
     )
+}
+
+pub fn plugin_row(p: &vz_engine::vz_plugins::PluginInfo) -> PluginRow {
+    use vz_engine::vz_plugins::Source;
+    PluginRow {
+        name: p.name.as_str().into(),
+        version: p.version.as_str().into(),
+        origin: match p.source {
+            Source::Builtin => "embutido".into(),
+            Source::File(_) => "pasta de plugins".into(),
+        },
+        domains: p.domains.join(", ").into(),
+    }
+}
+
+/// Aviso de recarga de plugins: (texto, é erro?). Erro tem prioridade.
+pub fn plugins_message(
+    loaded: &[String],
+    removed: &[String],
+    errors: &[String],
+) -> Option<(String, bool)> {
+    if let Some(first) = errors.first() {
+        let more = match errors.len() {
+            1 => String::new(),
+            n => format!(" (e mais {})", n - 1),
+        };
+        return Some((
+            format!("Plugin com erro, a versão anterior continua: {first}{more}"),
+            true,
+        ));
+    }
+    let mut parts = Vec::new();
+    if !loaded.is_empty() {
+        parts.push(format!(
+            "{} {}",
+            if loaded.len() == 1 {
+                "Plugin carregado:"
+            } else {
+                "Plugins carregados:"
+            },
+            loaded.join(", ")
+        ));
+    }
+    if !removed.is_empty() {
+        parts.push(format!("Plugin removido: {}", removed.join(", ")));
+    }
+    (!parts.is_empty()).then(|| (parts.join(" · "), false))
 }
 
 pub fn settings_from(c: &Config) -> Settings {
@@ -389,5 +436,29 @@ mod tests {
         );
         let many = space_text("b.iso", 3, 4 << 30, 1 << 30, Path::new("D:/x"));
         assert!(many.contains("3 downloads (o último é «b.iso»)"), "{many}");
+    }
+
+    #[test]
+    fn plugin_messages() {
+        assert_eq!(plugins_message(&[], &[], &[]), None);
+        assert_eq!(
+            plugins_message(&["Teste 2".into()], &[], &[]),
+            Some(("Plugin carregado: Teste 2".into(), false))
+        );
+        let (t, err) = plugins_message(
+            &["A 1".into()],
+            &[],
+            &["x.js: linha 3: SyntaxError".into(), "y.js: z".into()],
+        )
+        .unwrap();
+        assert!(err);
+        assert_eq!(
+            t,
+            "Plugin com erro, a versão anterior continua: x.js: linha 3: SyntaxError (e mais 1)"
+        );
+        assert_eq!(
+            plugins_message(&[], &["velho".into()], &[]).unwrap().0,
+            "Plugin removido: velho"
+        );
     }
 }

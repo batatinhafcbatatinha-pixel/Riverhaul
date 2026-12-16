@@ -1,6 +1,6 @@
 # Vazão
 
-> Nome provisório. **Fase atual:** 4, os plugins. As fases 0 (base), 1 (motor), 2 (interface) e 3 (segurança) estão prontas. Veja o [roadmap](docs/ARQUITETURA.md#20-roadmap).
+> Nome provisório. **Fase atual:** 5, o porte dos plugins do JDownloader. As fases 0 (base), 1 (motor), 2 (interface), 3 (segurança) e 4 (plugins) estão prontas. Para criar um plugin, veja [PLUGINS.md](docs/PLUGINS.md). Veja o [roadmap](docs/ARQUITETURA.md#20-roadmap).
 
 ## Desenvolvimento
 

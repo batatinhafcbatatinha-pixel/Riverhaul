@@ -1,0 +1,389 @@
+use super::*;
+use crate::http::Response;
+use std::collections::HashMap;
+
+/// Respostas prontas por URL; registra o que foi pedido.
+#[derive(Default)]
+pub(crate) struct Fake {
+    pub pages: HashMap<String, Response>,
+    pub seen: Arc<Mutex<Vec<Request>>>,
+}
+
+impl Fake {
+    pub fn page(mut self, url: &str, status: u16, body: &str) -> Self {
+        self.pages.insert(
+            url.to_string(),
+            Response {
+                status,
+                url: url.to_string(),
+                headers: vec![("content-type".into(), "text/html".into())],
+                body: body.to_string(),
+            },
+        );
+        self
+    }
+}
+
+impl Fake {
+    pub fn json(self, url: &str, body: &str) -> Self {
+        self.with(url, 200, &[("content-type", "application/json")], body)
+    }
+
+    pub fn with(mut self, url: &str, status: u16, headers: &[(&str, &str)], body: &str) -> Self {
+        self.pages.insert(
+            url.to_string(),
+            Response {
+                status,
+                url: url.to_string(),
+                headers: headers
+                    .iter()
+                    .map(|(k, v)| (k.to_string(), v.to_string()))
+                    .collect(),
+                body: body.to_string(),
+            },
+        );
+        self
+    }
+
+    /// Resposta que chega depois de um redirecionamento.
+    pub fn redirect(mut self, from: &str, to: &str, body: &str) -> Self {
+        self.pages.insert(
+            from.to_string(),
+            Response {
+                status: 200,
+                url: to.to_string(),
+                headers: vec![("content-type".into(), "text/html".into())],
+                body: body.to_string(),
+            },
+        );
+        self
+    }
+}
+
+impl Http for Fake {
+    fn session(&self) -> Box<dyn Session> {
+        struct S {
+            pages: HashMap<String, Response>,
+            seen: Arc<Mutex<Vec<Request>>>,
+        }
+        impl Session for S {
+            fn send(&mut self, req: Request) -> Result<Response, String> {
+                self.seen.lock().unwrap().push(req.clone());
+                self.pages
+                    .get(&req.url)
+                    .cloned()
+                    .ok_or_else(|| format!("sem página para {}", req.url))
+            }
+            fn cookie_header(&self, url: &str) -> Option<String> {
+                url.contains("cookie").then(|| "sessao=1".to_string())
+            }
+        }
+        Box::new(S {
+            pages: self.pages.clone(),
+            seen: self.seen.clone(),
+        })
+    }
+}
+
+pub(crate) fn env_with(http: impl Http + 'static) -> Arc<Env> {
+    let mut e = Env::new(Arc::new(http), Arc::new(Storage::in_memory()));
+    e.log = Arc::new(|_, _| {});
+    e.limits.time = Duration::from_secs(2);
+    Arc::new(e)
+}
+
+pub(crate) fn link(url: &str) -> Link {
+    Link {
+        id: vz_core::model::LinkId(1),
+        package: vz_core::model::PackageId(1),
+        url: url.into(),
+        host: vz_core::model::host_of(url),
+        name: vz_core::model::host_of(url),
+        size: None,
+        done: 0,
+        state: vz_core::model::LinkState::Queued,
+        priority: vz_core::model::Priority::Normal,
+        position: 0,
+        added_at: 0,
+        expected_hash: None,
+    }
+}
+
+const HEAD: &str = r#"export const manifest = { id: "t", version: "1", domains: ["t.com"],
+  patterns: ["https?://t\\.com/.+"], maxConnections: { free: 2 } };
+"#;
+
+fn run(body: &str, http: Fake, url: &str) -> Result<Resolved, PluginError> {
+    let src = format!("{HEAD}{body}");
+    let p = JsPlugin::load("t.js", &src, env_with(http)).unwrap();
+    p.resolve_blocking(&link(url))
+}
+
+#[test]
+fn string_result_gets_manifest_defaults() {
+    let r = run(
+        "export async function resolve(link) { return link.url + '/direto'; }",
+        Fake::default(),
+        "https://t.com/a",
+    )
+    .unwrap();
+    assert_eq!(r.url, "https://t.com/a/direto");
+    assert_eq!(r.max_connections, Some(2));
+    assert!(r.headers.is_empty(), "sem HTTP, sem cabeçalhos extras");
+}
+
+#[test]
+fn page_parsing_with_html_regex_and_form() {
+    let html = r#"<html><body>
+        <a id="dl" class="btn" href="/arquivo/123?k=1">Baixar <b>agora</b></a>
+        <script>var size = "4096";</script>
+        <form id="f" action="https://t.com/go" method="post">
+          <input type="hidden" name="op" value="download2"><input name="id" value="abc">
+        </form></body></html>"#;
+    let http = Fake::default().page("https://t.com/f/1", 200, html);
+    let seen = http.seen.clone();
+    let r = run(
+        r##"export async function resolve(link, ctx) {
+            const page = await ctx.http.get(link.url, { headers: { Referer: "https://t.com/" } });
+            if (!page.ok) throw new Error("http " + page.status);
+            const a = ctx.html.first(page.text, "a#dl");
+            const form = ctx.html.form(page.text, "#f");
+            const size = ctx.regex(page.text, /size = "(\d+)"/);
+            const all = ctx.regexAll("a1 b2 c3", "[a-z](\\d)");
+            return {
+              url: ctx.url.join(page.url, ctx.html.attr(page.text, "a#dl", "href")),
+              name: a.text + "-" + size + "-" + form.fields.op + "-" + form.method + "-" + all.join(""),
+              headers: { "X-Teste": ctx.base64.decode(ctx.base64.encode("ok")) },
+              hash: { algo: "SHA256", hex: "ABCD" },
+            };
+        }"##,
+        http,
+        "https://t.com/f/1",
+    )
+    .unwrap();
+    assert_eq!(r.url, "https://t.com/arquivo/123?k=1");
+    assert_eq!(
+        r.name.as_deref(),
+        Some("Baixar agora-4096-download2-POST-123")
+    );
+    assert!(r.headers.contains(&("X-Teste".into(), "ok".into())));
+    assert!(r.headers.iter().any(|(k, _)| k == "User-Agent"));
+    assert_eq!(r.hash.as_ref().unwrap().algo, "sha256");
+    assert_eq!(r.hash.unwrap().hex, "abcd");
+    let req = &seen.lock().unwrap()[0];
+    assert!(req
+        .headers
+        .contains(&("referer".into(), "https://t.com/".into())));
+}
+
+#[test]
+fn post_form_and_json_bodies() {
+    let http = Fake::default()
+        .page(
+            "https://t.com/form",
+            200,
+            "{\"link\":\"https://cdn.t.com/x.bin\"}",
+        )
+        .page("https://t.com/json", 200, "{}");
+    let seen = http.seen.clone();
+    let r = run(
+        r#"export async function resolve(link, ctx) {
+            ctx.http.post("https://t.com/json", { json: { a: 1 } });
+            const r = ctx.http.post("https://t.com/form", { form: { op: "baixar", nome: "a b" } });
+            return r.json().link;
+        }"#,
+        http,
+        "https://t.com/f/1",
+    )
+    .unwrap();
+    assert_eq!(r.url, "https://cdn.t.com/x.bin");
+    let seen = seen.lock().unwrap();
+    assert_eq!(seen[0].body.as_deref(), Some(&b"{\"a\":1}"[..]));
+    assert!(seen[0]
+        .headers
+        .contains(&("content-type".into(), "application/json".into())));
+    assert_eq!(seen[1].method, "POST");
+    assert_eq!(seen[1].body.as_deref(), Some(&b"op=baixar&nome=a%20b"[..]));
+}
+
+#[test]
+fn cookies_of_the_session_go_to_the_download() {
+    let r = run(
+        r#"export async function resolve(link, ctx) {
+            ctx.http.get("https://t.com/cookie");
+            return "https://cdn.t.com/cookie/arquivo";
+        }"#,
+        Fake::default().page("https://t.com/cookie", 200, ""),
+        "https://t.com/a",
+    )
+    .unwrap();
+    assert!(r.headers.contains(&("Cookie".into(), "sessao=1".into())));
+}
+
+#[test]
+fn plugin_errors_vs_bugs() {
+    // Error comum: mensagem do plugin, sem "plugin quebrado".
+    let e = run(
+        "export async function resolve(link, ctx) { ctx.offline('removido pelo dono'); }",
+        Fake::default(),
+        "https://t.com/a",
+    )
+    .unwrap_err();
+    assert_eq!(
+        e,
+        PluginError::Failed("arquivo indisponível: removido pelo dono".into())
+    );
+
+    // Erro de rede vira Error comum.
+    let e = run(
+        "export async function resolve(link, ctx) { return ctx.http.get('https://t.com/nada').url; }",
+        Fake::default(),
+        "https://t.com/a",
+    )
+    .unwrap_err();
+    assert!(
+        matches!(e, PluginError::Failed(ref m) if m.contains("sem página")),
+        "{e:?}"
+    );
+
+    // Bug (TypeError) com a linha.
+    let e = run(
+        "export async function resolve(link, ctx) {\n  const x = null;\n  return x.url;\n}",
+        Fake::default(),
+        "https://t.com/a",
+    )
+    .unwrap_err();
+    match e {
+        PluginError::Broken { plugin, message } => {
+            assert_eq!(plugin, "t");
+            assert!(
+                message.contains("linha 5") && message.contains("TypeError"),
+                "{message}"
+            );
+        }
+        other => panic!("{other:?}"),
+    }
+
+    // Resultado inválido.
+    let e = run(
+        "export async function resolve() { return { endereco: 'x' }; }",
+        Fake::default(),
+        "https://t.com/a",
+    )
+    .unwrap_err();
+    assert!(matches!(e, PluginError::Broken { .. }), "{e:?}");
+    let e = run(
+        "export async function resolve() { return 'ftp://t.com/a'; }",
+        Fake::default(),
+        "https://t.com/a",
+    )
+    .unwrap_err();
+    assert!(e.to_string().contains("URL inválida"), "{e}");
+}
+
+#[test]
+fn infinite_loop_is_stopped() {
+    let t = Instant::now();
+    let e = run(
+        "export async function resolve() { while (true) {} }",
+        Fake::default(),
+        "https://t.com/a",
+    )
+    .unwrap_err();
+    assert!(e.to_string().contains("demorou demais"), "{e}");
+    assert!(t.elapsed() < Duration::from_secs(10));
+}
+
+#[test]
+fn memory_hog_is_stopped() {
+    let e = run(
+        "export async function resolve() { const a = []; while (true) a.push('x'.repeat(1e6)); }",
+        Fake::default(),
+        "https://t.com/a",
+    )
+    .unwrap_err();
+    assert!(
+        e.to_string().contains("memória") || e.to_string().contains("demorou"),
+        "{e}"
+    );
+}
+
+#[test]
+fn no_filesystem_or_imports() {
+    let src = format!("import * as os from 'os';\n{HEAD}export async function resolve() {{ return 'https://t.com/'; }}");
+    assert!(JsPlugin::load("t.js", &src, env_with(Fake::default())).is_err());
+    let e = run(
+        "export async function resolve() { return typeof require + typeof std + typeof os + typeof __vz; }",
+        Fake::default(),
+        "https://t.com/a",
+    )
+    .unwrap_err();
+    // Devolveu "undefined…": não é URL, então é recusado (mas sem acesso a nada).
+    assert!(
+        e.to_string()
+            .contains("undefinedundefinedundefinedundefined"),
+        "{e}"
+    );
+}
+
+#[test]
+fn storage_persists_between_calls_and_wait_extends_deadline() {
+    let src = format!(
+        "{HEAD}export async function resolve(link, ctx) {{
+            const n = (ctx.storage.get('n') ?? 0) + 1;
+            ctx.storage.set('n', n);
+            ctx.wait(0.05);
+            return 'https://t.com/' + n;
+        }}"
+    );
+    let p = JsPlugin::load("t.js", &src, env_with(Fake::default())).unwrap();
+    assert_eq!(
+        p.resolve_blocking(&link("https://t.com/a")).unwrap().url,
+        "https://t.com/1"
+    );
+    assert_eq!(
+        p.resolve_blocking(&link("https://t.com/a")).unwrap().url,
+        "https://t.com/2"
+    );
+}
+
+#[test]
+fn load_errors_are_explained() {
+    let bad = |src: &str, hint: &str| {
+        let e = JsPlugin::load("t.js", src, env_with(Fake::default())).unwrap_err();
+        assert!(e.to_string().contains(hint), "{e}");
+    };
+    bad("export async function resolve() {}", "manifest");
+    bad(HEAD, "resolve");
+    bad(&format!("{HEAD}export const resolve = 1;"), "resolve");
+    bad(
+        "export const manifest = { id: 'T' };\nexport async function resolve() {}",
+        "manifesto",
+    );
+    bad("export const manifest = {\n\n  id: ;\n};", "linha 3");
+}
+
+#[test]
+fn expand_lists_with_package() {
+    let src = r#"export const manifest = { id: "g", version: "1", domains: ["g.com"],
+      patterns: ["https?://g\\.com/f/.+"], listPatterns: ["https?://g\\.com/album/.+"] };
+    export async function resolve(link) { return link.url; }
+    export async function expand(link, ctx) {
+      return { package: "Álbum", items: ["https://g.com/f/1", { url: "https://g.com/f/2", name: "b.jpg", size: 10 },
+        { url: "https://outro.com/x.zip", package: "Outro" }] };
+    }"#;
+    let p = JsPlugin::load("g.js", src, env_with(Fake::default())).unwrap();
+    assert!(p.expands("https://g.com/album/9") && !p.expands("https://g.com/f/1"));
+    assert!(p.accepts("https://g.com/album/9") && p.accepts("https://g.com/f/1"));
+    let items = p.expand_blocking(&link("https://g.com/album/9")).unwrap();
+    assert_eq!(items.len(), 3);
+    assert_eq!(items[0].package.as_deref(), Some("Álbum"));
+    assert_eq!(items[1].name.as_deref(), Some("b.jpg"));
+    assert_eq!(items[1].size, Some(10));
+    assert_eq!(items[2].package.as_deref(), Some("Outro"));
+
+    // Lista sem expand: recusado ao carregar.
+    let bad = src.replace("export async function expand", "async function expand");
+    let e = JsPlugin::load("g.js", &bad, env_with(Fake::default())).unwrap_err();
+    assert!(e.message.contains("expand"), "{e}");
+}

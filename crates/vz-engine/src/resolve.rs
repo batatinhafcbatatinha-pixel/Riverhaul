@@ -4,15 +4,7 @@
 use async_trait::async_trait;
 use vz_core::model::Link;
 
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Resolved {
-    pub url: String,
-    pub headers: Vec<(String, String)>,
-    /// Nome definitivo, se o plugin souber.
-    pub name: Option<String>,
-    /// Conexões máximas que o host aceita para este arquivo.
-    pub max_connections: Option<u8>,
-}
+pub use vz_plugins::{Expanded, Resolved};
 
 #[async_trait]
 pub trait Resolver: Send + Sync {
@@ -26,6 +18,15 @@ pub trait Resolver: Send + Sync {
     /// Downloads simultâneos permitidos no host.
     fn host_slots(&self, _host: &str) -> Option<usize> {
         None
+    }
+
+    /// A URL é uma lista (pasta, galeria) que vira vários links.
+    fn expands(&self, _url: &str) -> bool {
+        false
+    }
+
+    async fn expand(&self, _link: &Link) -> Result<Vec<Expanded>, String> {
+        Err("nenhum plugin expande este link".into())
     }
 }
 

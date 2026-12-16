@@ -1,0 +1,83 @@
+//! Plugins de sites.
+//!
+//! Um plugin transforma o link que o usuário colou (`https://site.com/f/abc`)
+//! no endereço que realmente baixa o arquivo, com cabeçalhos e cookies.
+//!
+//! - [`HostPlugin`]: a interface comum, para plugins nativos (Rust) e JS.
+//! - [`js::JsPlugin`]: plugin em JavaScript, rodando isolado no QuickJS com
+//!   uma API restrita (`ctx.http`, `ctx.html`, `ctx.regex`, `ctx.storage`…).
+//! - [`Registry`]: os plugins ativos, trocados de uma vez (`arc-swap`) quando
+//!   um arquivo da pasta `plugins/` muda ([`Registry::watch`]).
+//!
+//! O guia para escrever plugins está em `docs/PLUGINS.md`.
+
+pub mod builtin;
+pub mod http;
+pub mod js;
+pub mod manifest;
+pub mod registry;
+pub mod storage;
+
+use async_trait::async_trait;
+use vz_core::model::{Checksum, Link};
+
+pub use manifest::Manifest;
+pub use registry::PluginWatcher;
+pub use registry::{PluginInfo, Registry, ReloadReport, Source};
+
+/// O que o plugin devolve: como baixar o arquivo.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Resolved {
+    pub url: String,
+    pub headers: Vec<(String, String)>,
+    /// Nome definitivo, se o plugin souber.
+    pub name: Option<String>,
+    /// Conexões máximas que o host aceita para este arquivo.
+    pub max_connections: Option<u8>,
+    /// Hash informado pelo site (conferido depois do download).
+    pub hash: Option<Checksum>,
+}
+
+/// Um item de uma lista expandida (pasta, galeria, post com vários arquivos).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Expanded {
+    pub url: String,
+    pub name: Option<String>,
+    pub size: Option<u64>,
+    /// Pacote sugerido (ex.: título da pasta). `None`: o da lista.
+    pub package: Option<String>,
+}
+
+/// Erro de plugin, já em texto para o usuário.
+#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
+pub enum PluginError {
+    /// O plugin rodou e informou um problema ("arquivo removido").
+    #[error("{0}")]
+    Failed(String),
+    /// O plugin não carrega ou quebrou (erro de programação, tempo esgotado).
+    #[error("plugin {plugin}: {message}")]
+    Broken { plugin: String, message: String },
+}
+
+#[async_trait]
+pub trait HostPlugin: Send + Sync {
+    fn manifest(&self) -> &Manifest;
+
+    /// Endereço final do arquivo, com cabeçalhos e cookies.
+    async fn resolve(&self, link: &Link) -> Result<Resolved, PluginError>;
+
+    /// Expande uma URL de lista em links (só para `manifest.list_patterns`).
+    async fn expand(&self, _link: &Link) -> Result<Vec<Expanded>, PluginError> {
+        Err(PluginError::Failed("este plugin não expande listas".into()))
+    }
+
+    /// Este plugin cuida da URL (arquivo ou lista)?
+    fn accepts(&self, url: &str) -> bool {
+        self.manifest().matches(url) || self.expands(url)
+    }
+
+    /// A URL é uma lista que este plugin expande.
+    fn expands(&self, url: &str) -> bool {
+        self.manifest().matches_list(url)
+    }
+}

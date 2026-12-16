@@ -45,6 +45,13 @@ pub enum Event {
         need: u64,
         free: u64,
     },
+    /// Plugins recarregados (pasta `plugins/` mudou). `loaded`: "Nome versão";
+    /// `errors`: "arquivo: erro" (a versão anterior continua ativa).
+    PluginsChanged {
+        loaded: Vec<String>,
+        removed: Vec<String>,
+        errors: Vec<String>,
+    },
     /// Algo que o usuário precisa ver (disco cheio, conta expirada…).
     Notice {
         level: NoticeLevel,

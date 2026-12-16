@@ -4,9 +4,10 @@
 //! (adicionar, iniciar, pausar, reordenar…), agenda os downloads respeitando
 //! vagas e limites por host, e publica tudo no barramento de eventos.
 
+pub mod plugins;
 pub mod resolve;
 
-use resolve::{name_from_url, Direct, Resolver};
+use resolve::{name_from_url, Direct, Expanded, Resolver};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -29,6 +30,13 @@ use vz_net::{
 pub use vz_core;
 pub use vz_guard;
 pub use vz_net;
+pub use vz_plugins;
+
+/// Motivo mostrado enquanto um link de lista é expandido.
+pub const EXPANDING: &str = "lendo a lista…";
+
+/// Quantos níveis de lista dentro de lista são seguidos.
+const MAX_EXPAND_DEPTH: u8 = 3;
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
@@ -98,6 +106,19 @@ struct Inner {
     queued: AtomicUsize,
     /// Links liberados para baixar mesmo sem espaço ("baixar mesmo assim").
     ignore_space: Mutex<HashSet<LinkId>>,
+    /// Runtime do engine: comandos chegam de outras threads (a interface).
+    rt: tokio::runtime::Handle,
+    plugins: RwLock<Option<Arc<vz_plugins::Registry>>>,
+    plugin_watcher: Mutex<Option<vz_plugins::PluginWatcher>>,
+}
+
+/// O que fazer com os links que vierem de uma lista.
+#[derive(Clone, Debug)]
+struct ExpandIntent {
+    start: bool,
+    /// Pacote escolhido pelo usuário: os itens ficam nele.
+    keep_package: bool,
+    depth: u8,
 }
 
 #[derive(Clone)]
@@ -111,7 +132,65 @@ impl Engine {
         let cfg_path = dir.join("config.toml");
         let cfg = Config::load(&cfg_path)?;
         let db = Db::open(&dir.join("vazao.db"))?;
-        Ok(Self::build(cfg, Some(cfg_path), db))
+        let e = Self::build(cfg, Some(cfg_path), db);
+        if let Err(err) = e.enable_plugins(&dir.join("plugins"), Some(dir.join("plugin-data"))) {
+            eprintln!("plugins desativados: {err}");
+        }
+        Ok(e)
+    }
+
+    /// Liga os plugins: os embutidos e os da pasta `dir`, com recarga ao
+    /// vivo. Cada recarga vira um [`Event::PluginsChanged`].
+    pub fn enable_plugins(
+        &self,
+        dir: &Path,
+        storage: Option<PathBuf>,
+    ) -> Result<Arc<vz_plugins::Registry>> {
+        use vz_plugins::{http::Web, js::Env, storage::Storage};
+        let storage = Arc::new(match storage {
+            Some(d) => Storage::in_dir(d),
+            None => Storage::in_memory(),
+        });
+        let env = Arc::new(Env::new(Arc::new(Web::new(self.inner.rt.clone())), storage));
+        self.enable_plugins_with(dir, env)
+    }
+
+    /// Como [`Engine::enable_plugins`], com o ambiente dos plugins pronto
+    /// (testes trocam o HTTP).
+    pub fn enable_plugins_with(
+        &self,
+        dir: &Path,
+        env: Arc<vz_plugins::js::Env>,
+    ) -> Result<Arc<vz_plugins::Registry>> {
+        let reg = Arc::new(vz_plugins::Registry::new(env));
+        let mut first = reg.load_dir(dir);
+        // Embutido quebrado é bug do programa, mas precisa aparecer.
+        for (file, err) in reg.errors() {
+            if !first.errors.iter().any(|(f, _)| *f == file) {
+                first.errors.push((file, err));
+            }
+        }
+        if !first.errors.is_empty() || !first.removed.is_empty() {
+            self.inner.bus.emit(plugins_event(&first));
+        }
+        let bus = self.inner.bus.clone();
+        let watcher = reg
+            .watch(dir, move |r| bus.emit(plugins_event(&r)))
+            .map_err(|e| {
+                Error::Invalid(format!("não foi possível vigiar {}: {e}", dir.display()))
+            })?;
+        *self.inner.plugin_watcher.lock().unwrap() = Some(watcher);
+        *self.inner.plugins.write().unwrap() = Some(reg.clone());
+        self.set_resolver(Arc::new(plugins::PluginResolver::new(reg.clone())));
+        Ok(reg)
+    }
+
+    /// Plugins ativos e arquivos com erro (vazio se os plugins estão desligados).
+    pub fn plugins(&self) -> (Vec<vz_plugins::PluginInfo>, Vec<(PathBuf, String)>) {
+        match self.inner.plugins.read().unwrap().as_ref() {
+            Some(r) => (r.list(), r.errors()),
+            None => (Vec::new(), Vec::new()),
+        }
     }
 
     /// Para testes e uso embutido: config em memória.
@@ -137,6 +216,9 @@ impl Engine {
             shutdown: AtomicBool::new(false),
             queued: AtomicUsize::new(0),
             ignore_space: Mutex::new(HashSet::new()),
+            rt: tokio::runtime::Handle::current(),
+            plugins: RwLock::new(None),
+            plugin_watcher: Mutex::new(None),
         });
         tokio::spawn(scheduler(inner.clone()));
         tokio::spawn(ticker(inner.clone()));
@@ -147,6 +229,24 @@ impl Engine {
 
     pub fn set_resolver(&self, r: Arc<dyn Resolver>) {
         *self.inner.resolver.write().unwrap() = r;
+        // Listas que estavam sendo lidas quando o programa fechou.
+        let start = self.config().autostart;
+        let links = self.inner.db.lock().unwrap().links();
+        if let Ok(links) = links {
+            for l in links {
+                if matches!(&l.state, LinkState::Waiting { reason } if reason == EXPANDING) {
+                    spawn_expand(
+                        &self.inner,
+                        l.id,
+                        ExpandIntent {
+                            start,
+                            keep_package: false,
+                            depth: 0,
+                        },
+                    );
+                }
+            }
+        }
     }
 
     /// Captura automática (área de transferência, como no JDownloader): só
@@ -261,6 +361,8 @@ impl Engine {
         } else {
             LinkState::Collected
         };
+        let resolver = self.inner.resolver.read().unwrap().clone();
+        let mut lists = Vec::new();
         let mut db = self.inner.db.lock().unwrap();
         for (label, members) in groups {
             let dest = cfg.download_dir.join(sanitize(&label));
@@ -276,7 +378,12 @@ impl Engine {
             let ids: Vec<LinkId> = db
                 .add_links(pkg.id, &new, state.clone())?
                 .into_iter()
-                .map(|l| l.id)
+                .map(|l| {
+                    if resolver.expands(&l.url) {
+                        lists.push(l.id);
+                    }
+                    l.id
+                })
                 .collect();
             self.inner.bus.emit(Event::LinksAdded {
                 package: pkg.id,
@@ -285,6 +392,14 @@ impl Engine {
             res.packages.push((pkg.id, ids));
         }
         drop(db);
+        for id in lists {
+            let intent = ExpandIntent {
+                start: state == LinkState::Queued,
+                keep_package: package.is_some(),
+                depth: 0,
+            };
+            spawn_expand(&self.inner, id, intent);
+        }
         self.inner.wake.notify_one();
         Ok(res)
     }
@@ -308,7 +423,20 @@ impl Engine {
                     | LinkState::Failed { .. }
                     | LinkState::Waiting { .. }
             ) {
-                self.set_state(id, LinkState::Queued)?;
+                if self.inner.resolver.read().unwrap().expands(&l.url) {
+                    // Lista: ler de novo e já colocar os itens na fila.
+                    spawn_expand(
+                        &self.inner,
+                        id,
+                        ExpandIntent {
+                            start: true,
+                            keep_package: false,
+                            depth: 0,
+                        },
+                    );
+                } else {
+                    self.set_state(id, LinkState::Queued)?;
+                }
             }
         }
         self.inner.wake.notify_one();
@@ -780,6 +908,7 @@ async fn process(inner: &Arc<Inner>, link: &Link, ctl: &Control, progress: &Arc<
         Err(e) => return Done::Failed(e.to_string()),
     };
     let name = res.name.clone().unwrap_or_else(|| link.name.clone());
+    let site_hash = res.hash.clone();
     let host_max = res.max_connections.unwrap_or(u8::MAX).max(1);
     let conns = match cfg.connections {
         Connections::Auto => Conns::Auto {
@@ -820,6 +949,7 @@ async fn process(inner: &Arc<Inner>, link: &Link, ctl: &Control, progress: &Arc<
     let expected = link
         .expected_hash
         .clone()
+        .or(site_hash)
         .or_else(|| vz_guard::sidecar::find_expected(&pkg.dest, &name));
     let opts = vz_guard::Options {
         verify_hash: cfg.verify_hash,
@@ -1077,4 +1207,163 @@ async fn ticker(inner: Arc<Inner>) {
             }
         }
     }
+}
+
+fn plugins_event(r: &vz_plugins::ReloadReport) -> Event {
+    Event::PluginsChanged {
+        loaded: r
+            .loaded
+            .iter()
+            .map(|p| format!("{} {}", p.name, p.version))
+            .collect(),
+        removed: r.removed.clone(),
+        errors: r
+            .errors
+            .iter()
+            .map(|(f, e)| {
+                let file = f.file_name().unwrap_or(f.as_os_str()).to_string_lossy();
+                format!("{file}: {e}")
+            })
+            .collect(),
+    }
+}
+
+// ----------------------------------------------------------------------
+// Listas (pastas, galerias): um link vira vários
+// ----------------------------------------------------------------------
+
+fn spawn_expand(inner: &Arc<Inner>, id: LinkId, intent: ExpandIntent) {
+    if set_state(
+        inner,
+        id,
+        LinkState::Waiting {
+            reason: EXPANDING.into(),
+        },
+    )
+    .is_err()
+    {
+        return;
+    }
+    let inner2 = inner.clone();
+    inner.rt.spawn(async move {
+        let Ok(link) = inner2.db.lock().unwrap().link(id) else {
+            return;
+        };
+        let resolver = inner2.resolver.read().unwrap().clone();
+        let res = resolver.expand(&link).await;
+        if let Err(e) = apply_expansion(&inner2, &link, &intent, res) {
+            inner2.bus.emit(Event::Notice {
+                level: NoticeLevel::Error,
+                text: format!("lista {}: {e}", link.url),
+            });
+        }
+        inner2.wake.notify_one();
+    });
+}
+
+/// Troca o link da lista pelos itens dela.
+fn apply_expansion(
+    inner: &Arc<Inner>,
+    list: &Link,
+    intent: &ExpandIntent,
+    res: std::result::Result<Vec<Expanded>, String>,
+) -> Result<()> {
+    // O usuário pode ter removido a lista enquanto ela era lida.
+    if inner.db.lock().unwrap().link(list.id).is_err() {
+        return Ok(());
+    }
+    let items = match res {
+        Ok(v) if !v.is_empty() => v,
+        Ok(_) => {
+            return set_state(
+                inner,
+                list.id,
+                LinkState::Failed {
+                    reason: "a lista está vazia".into(),
+                },
+            )
+        }
+        Err(reason) => return set_state(inner, list.id, LinkState::Failed { reason }),
+    };
+    let cfg = inner.cfg.read().unwrap().clone();
+    let state = if intent.start || cfg.autostart {
+        LinkState::Queued
+    } else {
+        LinkState::Collected
+    };
+    let resolver = inner.resolver.read().unwrap().clone();
+    let mut db = inner.db.lock().unwrap();
+    let parent = db.package(list.package)?;
+
+    // Agrupa por pacote, sem repetir URLs já na lista.
+    let mut seen = HashSet::new();
+    let mut groups: Vec<(String, Vec<NewLink>)> = Vec::new();
+    for it in items {
+        let url = it.url.trim().to_string();
+        if !seen.insert(url.clone()) || !db.links_with_url(&url)?.is_empty() {
+            continue;
+        }
+        if policy::blocked_by(&host_of(&url), &cfg.blocked_domains).is_some() {
+            continue;
+        }
+        let pkg = if intent.keep_package {
+            parent.name.clone()
+        } else {
+            it.package.clone().unwrap_or_else(|| parent.name.clone())
+        };
+        let new = NewLink {
+            name: it.name.clone().unwrap_or_else(|| name_from_url(&url)),
+            url,
+            size: it.size,
+            expected_hash: None,
+        };
+        match groups.iter_mut().find(|(n, _)| *n == pkg) {
+            Some((_, v)) => v.push(new),
+            None => groups.push((pkg, vec![new])),
+        }
+    }
+
+    let mut nested = Vec::new();
+    let mut events = Vec::new();
+    for (name, new) in groups {
+        let pkg_id = if name == parent.name {
+            parent.id
+        } else {
+            db.add_package(&name, &cfg.download_dir.join(sanitize(&name)))?
+                .id
+        };
+        let added = db.add_links(pkg_id, &new, state.clone())?;
+        for l in &added {
+            if intent.depth + 1 < MAX_EXPAND_DEPTH && resolver.expands(&l.url) {
+                nested.push(l.id);
+            }
+        }
+        events.push(Event::LinksAdded {
+            package: pkg_id,
+            links: added.iter().map(|l| l.id).collect(),
+        });
+    }
+    db.remove_links(&[list.id])?;
+    let parent_empty = !db.links()?.iter().any(|l| l.package == parent.id);
+    if parent_empty {
+        db.remove_package(parent.id)?;
+    }
+    drop(db);
+    for e in events {
+        inner.bus.emit(e);
+    }
+    inner.bus.emit(Event::LinksRemoved {
+        links: vec![list.id],
+    });
+    for id in nested {
+        spawn_expand(
+            inner,
+            id,
+            ExpandIntent {
+                depth: intent.depth + 1,
+                ..intent.clone()
+            },
+        );
+    }
+    Ok(())
 }

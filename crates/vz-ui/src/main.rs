@@ -101,6 +101,14 @@ fn main() {
     let space: SpacePending = Arc::default();
     wire_callbacks(&ui, &engine, &st, &rows);
     wire_space_dialog(&ui, &engine, &space);
+    show_plugins(&ui, &engine);
+    {
+        let dir = dir.join("plugins");
+        ui.on_open_plugins(move || {
+            let _ = std::fs::create_dir_all(&dir);
+            open_folder(&dir);
+        });
+    }
     forward_events(&rt, events, &engine, ui.as_weak(), space);
 
     let refresh_timer = Timer::default();
@@ -534,6 +542,21 @@ fn wire_space_dialog(ui: &AppWindow, engine: &Engine, space: &SpacePending) {
     }
 }
 
+/// Lista de plugins e erros nas Configurações.
+fn show_plugins(ui: &AppWindow, engine: &Engine) {
+    let (list, errors) = engine.plugins();
+    let rows: Vec<PluginRow> = list.iter().map(view::plugin_row).collect();
+    ui.set_plugins(ModelRc::new(VecModel::from(rows)));
+    let errs: Vec<SharedString> = errors
+        .iter()
+        .map(|(f, e)| {
+            let file = f.file_name().unwrap_or(f.as_os_str()).to_string_lossy();
+            format!("{file}: {e}").into()
+        })
+        .collect();
+    ui.set_plugin_errors(ModelRc::new(VecModel::from(errs)));
+}
+
 /// Abre a pasta em si (não a pasta de cima, como `open_in_explorer`).
 fn open_folder(dir: &Path) {
     let cmd = if cfg!(windows) {
@@ -587,6 +610,20 @@ fn forward_events(
             let cfg = engine.config();
             let msg = match ev {
                 Event::Notice { level, text } => Some((text, level != NoticeLevel::Info)),
+                Event::PluginsChanged {
+                    loaded,
+                    removed,
+                    errors,
+                } => {
+                    let ui2 = ui.clone();
+                    let engine2 = engine.clone();
+                    let _ = slint::invoke_from_event_loop(move || {
+                        if let Some(ui) = ui2.upgrade() {
+                            show_plugins(&ui, &engine2);
+                        }
+                    });
+                    view::plugins_message(&loaded, &removed, &errors)
+                }
                 Event::NoSpace { link, need, free } => {
                     let n = {
                         let mut p = space.lock().unwrap();

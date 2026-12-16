@@ -57,8 +57,21 @@ async fn file(UrlPath((size, name)): UrlPath<(usize, String)>, h: HeaderMap) -> 
     }
 }
 
+/// `GET /page/{size}/{name}`: página com o botão que leva ao arquivo.
+async fn page(UrlPath((size, name)): UrlPath<(usize, String)>) -> Response {
+    Response::builder()
+        .header(header::CONTENT_TYPE, "text/html")
+        .header(header::SET_COOKIE, "sessao=abc; Path=/")
+        .body(Body::from(format!(
+            "<html><a id=\"dl\" href=\"/{size}/{name}\">Baixar</a></html>"
+        )))
+        .unwrap()
+}
+
 async fn server() -> String {
-    let app = Router::new().route("/:size/:name", get(file));
+    let app = Router::new()
+        .route("/:size/:name", get(file))
+        .route("/page/:size/:name", get(page));
     let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = l.local_addr().unwrap();
     tokio::spawn(async move { axum::serve(l, app).await.unwrap() });
@@ -597,4 +610,137 @@ async fn no_space_offers_download_anyway() {
 
     e.start_ignoring_space(&[id]).unwrap();
     wait_until("concluir", || state(&e, id) == LinkState::Finished).await;
+}
+
+// ----------------------------------------------------------------------
+// Plugins
+// ----------------------------------------------------------------------
+
+const TEST_PLUGIN: &str = r#"
+export const manifest = {
+  id: "teste", version: "VERSAO", domains: ["127.0.0.1"],
+  patterns: ["http://127\\.0\\.0\\.1:\\d+/page/.+"],
+  listPatterns: ["http://127\\.0\\.0\\.1:\\d+/lista/.+"],
+  maxConnections: { free: 2 }, maxDownloads: 1,
+};
+export async function resolve(link, ctx) {
+  const page = ctx.http.get(link.url);
+  const href = ctx.html.attr(page.text, "a#dl", "href");
+  return { url: ctx.url.join(page.url, href), name: "VERSAO-" + href.split("/").pop() };
+}
+export async function expand(link, ctx) {
+  const base = link.url.split("/lista/")[0];
+  return { package: "Álbum", items: [base + "/page/300/a.bin", { url: base + "/400/b.bin", name: "bê.bin" }] };
+}
+"#;
+
+fn plugin_env() -> std::sync::Arc<vz_engine::vz_plugins::js::Env> {
+    use vz_engine::vz_plugins::{http::Web, js::Env, storage::Storage};
+    std::sync::Arc::new(Env::new(
+        std::sync::Arc::new(Web::new(tokio::runtime::Handle::current()).allow_local()),
+        std::sync::Arc::new(Storage::in_memory()),
+    ))
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn plugin_resolves_page_end_to_end() {
+    let base = server().await;
+    let dir = tempfile::tempdir().unwrap();
+    let pdir = dir.path().join("plugins");
+    std::fs::create_dir_all(&pdir).unwrap();
+    std::fs::write(pdir.join("teste.js"), TEST_PLUGIN.replace("VERSAO", "1")).unwrap();
+    let e = engine(dir.path(), |_| {});
+    let reg = e.enable_plugins_with(&pdir, plugin_env()).unwrap();
+    assert!(reg.list().iter().any(|p| p.id == "teste"));
+    assert!(e.wants_url(&format!("{base}/page/10/x")));
+
+    let id = e
+        .add_links(&[format!("{base}/page/500/arquivo.bin")], Some("p"), true)
+        .unwrap()
+        .packages[0]
+        .1[0];
+    wait_until("concluir", || state(&e, id) == LinkState::Finished).await;
+    let f = dir.path().join("p").join("1-arquivo.bin");
+    assert_eq!(std::fs::read(&f).unwrap(), data(500, "arquivo.bin"));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn list_expands_into_package_and_downloads() {
+    let base = server().await;
+    let dir = tempfile::tempdir().unwrap();
+    let pdir = dir.path().join("plugins");
+    std::fs::create_dir_all(&pdir).unwrap();
+    std::fs::write(pdir.join("teste.js"), TEST_PLUGIN.replace("VERSAO", "1")).unwrap();
+    let e = engine(dir.path(), |_| {});
+    e.enable_plugins_with(&pdir, plugin_env()).unwrap();
+
+    let r = e
+        .add_links(&[format!("{base}/lista/7")], None, true)
+        .unwrap();
+    let list = r.packages[0].1[0];
+    wait_until("lista some", || {
+        !e.snapshot().unwrap().iter().any(|v| v.link.id == list)
+    })
+    .await;
+    let views = e.snapshot().unwrap();
+    assert_eq!(views.len(), 2, "{views:?}");
+    let pkgs = e.packages().unwrap();
+    assert_eq!(pkgs.len(), 1, "pacote da lista vazio é removido: {pkgs:?}");
+    assert_eq!(pkgs[0].name, "Álbum");
+    let ids: Vec<LinkId> = views.iter().map(|v| v.link.id).collect();
+    wait_until("itens concluídos", || {
+        ids.iter().all(|&i| state(&e, i) == LinkState::Finished)
+    })
+    .await;
+    let album = dir.path().join("Álbum");
+    assert!(album.join("1-a.bin").exists());
+    assert_eq!(
+        std::fs::read(album.join("bê.bin")).unwrap(),
+        data(400, "b.bin")
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn edited_plugin_is_used_without_restart() {
+    let base = server().await;
+    let dir = tempfile::tempdir().unwrap();
+    let pdir = dir.path().join("plugins");
+    std::fs::create_dir_all(&pdir).unwrap();
+    let file = pdir.join("teste.js");
+    std::fs::write(&file, TEST_PLUGIN.replace("VERSAO", "1")).unwrap();
+    let e = engine(dir.path(), |_| {});
+    let mut rx = e.subscribe();
+    e.enable_plugins_with(&pdir, plugin_env()).unwrap();
+    tokio::time::sleep(Duration::from_millis(300)).await;
+
+    // Versão com erro: avisa com a linha e a 1 continua.
+    std::fs::write(&file, "export const manifest = {\n  id: 'teste',\n  oops\n").unwrap();
+    let errors = loop {
+        match tokio::time::timeout(Duration::from_secs(10), rx.recv()).await {
+            Ok(Ok(Event::PluginsChanged { errors, .. })) if !errors.is_empty() => break errors,
+            Ok(_) => continue,
+            Err(_) => panic!("sem evento de erro"),
+        }
+    };
+    assert!(errors[0].starts_with("teste.js: linha"), "{errors:?}");
+
+    std::fs::write(&file, TEST_PLUGIN.replace("VERSAO", "2")).unwrap();
+    loop {
+        match tokio::time::timeout(Duration::from_secs(10), rx.recv()).await {
+            Ok(Ok(Event::PluginsChanged { loaded, .. }))
+                if loaded.iter().any(|l| l.ends_with(" 2")) =>
+            {
+                break
+            }
+            Ok(_) => continue,
+            Err(_) => panic!("sem evento de recarga"),
+        }
+    }
+    let id = e
+        .add_links(&[format!("{base}/page/50/novo.bin")], Some("p"), true)
+        .unwrap()
+        .packages[0]
+        .1[0];
+    wait_until("concluir", || state(&e, id) == LinkState::Finished).await;
+    assert!(dir.path().join("p").join("2-novo.bin").exists());
 }

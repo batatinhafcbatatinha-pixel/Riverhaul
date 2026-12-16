@@ -1,0 +1,194 @@
+# Como criar um plugin
+
+Um plugin ensina o Vazão a baixar de um site: recebe o link que você colou
+(`https://site.com/f/abc`) e devolve o endereço que realmente baixa o arquivo.
+Plugins de pasta, galeria ou álbum também podem transformar um link em vários.
+
+Plugins são arquivos JavaScript. Não precisa compilar nada nem reiniciar o
+programa: salve o arquivo e ele passa a valer na hora.
+
+## Onde ficam
+
+| Sistema | Pasta |
+|---|---|
+| Windows | `%APPDATA%\Vazao\plugins\` |
+| Linux | `~/.config/Vazao/plugins/` |
+| macOS | `~/Library/Application Support/Vazao/plugins/` |
+
+O botão **Configurações → Plugins → Abrir pasta de plugins** abre a pasta certa.
+Cada plugin é um arquivo `.js`. Um plugin da pasta com o mesmo `id` de um
+plugin embutido substitui o embutido. Para voltar ao embutido, apague o arquivo.
+
+Ao salvar:
+
+- se o plugin estiver certo, aparece "Plugin carregado: Nome 1.0.0";
+- se tiver erro, aparece o arquivo, a linha e o motivo, e **a versão anterior
+  continua funcionando** até você corrigir;
+- downloads em andamento terminam com a versão com que começaram.
+
+## O menor plugin possível
+
+```js
+export const manifest = {
+  id: "exemplo",                      // letras minúsculas, números, - e _
+  name: "Exemplo",
+  version: "1.0.0",
+  author: "você",
+  domains: ["exemplo.com"],
+  patterns: ["https?://(www\\.)?exemplo\\.com/f/\\w+"],
+};
+
+export async function resolve(link, ctx) {
+  const page = await ctx.http.get(link.url);
+  return ctx.html.attr(page.text, "a#download", "href");
+}
+```
+
+## Manifesto
+
+| Campo | Obrigatório | Para quê |
+|---|---|---|
+| `id` | sim | Identificador estável. Dois plugins não podem ter o mesmo. |
+| `name` | não | Nome mostrado nas Configurações (padrão: o `id`). |
+| `version` | sim | Mostrado ao recarregar; use `1.0.0`, `1.0.1`… |
+| `author` | não | |
+| `domains` | sim | Domínios do site, sem `www.` (subdomínios entram junto). Usados nos limites por site. |
+| `patterns` | sim* | Expressões regulares das URLs **de um arquivo**. Vão para `resolve`. |
+| `listPatterns` | sim* | URLs **de lista** (pasta, álbum, galeria). Vão para `expand`. |
+| `maxConnections` | não | `{ free: 1, premium: 8 }`: conexões por arquivo que o site aceita. |
+| `maxDownloads` | não | Downloads ao mesmo tempo no site. |
+| `needsAccount` | não | O site só funciona com conta (contas chegam numa próxima versão). |
+
+\* Pelo menos um dos dois. Os padrões valem para a URL **inteira** a partir do
+começo e não diferenciam maiúsculas. Dentro da string JS, a barra invertida é
+dobrada: `\\.` para um ponto literal, `\\w` para letra ou número.
+
+## `resolve(link, ctx)`
+
+Recebe `link` = `{ url, name, host, size }` e devolve **uma URL** (string) ou
+um objeto:
+
+```js
+return {
+  url: "https://cdn.site.com/arquivo.zip?token=…",   // obrigatório
+  name: "arquivo.zip",               // nome final do arquivo
+  headers: { Referer: page.url },    // cabeçalhos para o download
+  maxConnections: 2,                 // só para este arquivo
+  hash: { algo: "sha256", hex: "…" } // conferido depois do download (md5, sha1, sha256, crc32)
+};
+```
+
+Os cookies e o navegador (User-Agent) da sessão do plugin vão junto com o
+download. Se o site exige estar "logado" na página antes de baixar, isso já
+funciona.
+
+## `expand(link, ctx)`
+
+Para pastas, álbuns e galerias. Devolve a lista dos itens:
+
+```js
+export async function expand(link, ctx) {
+  const album = ctx.http.get(link.url);
+  return {
+    package: ctx.html.text(album.text, "h1"),            // nome do pacote (opcional)
+    items: ctx.html.select(album.text, "a.arquivo").map((a) => ({
+      url: ctx.url.join(album.url, a.attrs.href),
+      name: a.text,                                       // opcional
+      size: undefined,                                    // opcional, em bytes
+    })),
+  };
+}
+```
+
+Também pode devolver só um array de URLs. Os itens vão para o Coletor ou para
+a fila, como o link original iria. Itens que também são listas são expandidos
+de novo, até 3 níveis. Se o usuário escolheu um nome de pacote ao colar, os
+itens ficam nele.
+
+## O objeto `ctx`
+
+Tudo é síncrono por baixo: `await` funciona, mas não é obrigatório.
+
+### `ctx.http`
+
+```js
+const r = ctx.http.get(url, { headers: { Referer: "…" } });
+ctx.http.head(url);
+ctx.http.post(url, { form: { op: "download2", id } });    // application/x-www-form-urlencoded
+ctx.http.post(url, { json: { id } });                      // application/json
+ctx.http.post(url, { body: "texto", headers: { "Content-Type": "text/plain" } });
+ctx.http.get(url, { followRedirects: false });             // ver o Location em vez de seguir
+```
+
+A resposta tem `status`, `ok` (2xx), `url` (final, depois dos redirecionamentos),
+`headers` (nomes em minúsculas), `text`, `header(nome)` e `json()`.
+
+Limites: só `http` e `https`; nada de rede local (`localhost`, `192.168.…`);
+até 60 requisições por chamada; corpo lido até 8 MB (o plugin lê páginas, não
+baixa arquivos). Cada chamada tem cookies próprios.
+
+### `ctx.html`
+
+Seletores CSS sobre o HTML (como `document.querySelectorAll`):
+
+```js
+ctx.html.select(html, "a.btn")      // [{ tag, text, html, attrs: { href, … } }]
+ctx.html.first(html, "a.btn")       // o primeiro ou null
+ctx.html.attr(html, "a.btn", "href")
+ctx.html.text(html, "h1")
+ctx.html.form(html, "#download-form") // { action, method, fields: { nome: valor } }
+```
+
+Para buscar dentro de um elemento, use o `html` dele: `ctx.html.select(el.html, "img")`.
+
+### `ctx.regex`
+
+```js
+ctx.regex(text, /token = "(\w+)"/)        // primeiro grupo, ou null
+ctx.regex(text, "id=(\\d+)", 0)            // grupo 0 = o trecho inteiro
+ctx.regexAll(text, /data-src="([^"]+)"/)  // todos
+```
+
+### Outros
+
+```js
+ctx.url.join(base, "/relativo")      // URL absoluta
+ctx.url.query(url)                   // { chave: valor }
+ctx.url.host(url)                    // "site.com"
+ctx.base64.decode(s); ctx.base64.encode(s);
+ctx.storage.get("token"); ctx.storage.set("token", valor); ctx.storage.remove("token");
+ctx.log("mensagem", objeto);         // aparece no terminal do programa
+ctx.wait(30);                        // espera do site ("aguarde 30 segundos"), até 600 s
+ctx.offline("removido pelo dono");   // encerra: "arquivo indisponível: removido pelo dono"
+```
+
+`ctx.storage` guarda JSON só deste plugin (até 256 KB), entre chamadas e
+entre execuções do programa.
+
+## Erros
+
+- `throw new Error("mensagem")` ou `ctx.offline(…)`: o download falha com a sua
+  mensagem. Escreva para quem vai ler: "o site pediu captcha", não "erro 3".
+- Erros de programação (`TypeError`, variável que não existe…) aparecem como
+  "plugin x: linha 12: TypeError: …".
+- Cada chamada tem até 90 segundos (sem contar `ctx.wait`) e 64 MB de memória.
+  Laço infinito é interrompido.
+
+## Segurança
+
+O plugin roda isolado: não tem `import`, `require`, sistema de arquivos,
+processos nem acesso à rede fora do `ctx.http`. Cada chamada começa do zero;
+só `ctx.storage` passa de uma para outra. Mesmo assim, só instale plugins de
+quem você confia: um plugin vê os links que passam por ele.
+
+## Testando
+
+1. Salve o arquivo na pasta de plugins e veja o aviso de carregado ou de erro.
+2. Cole um link do site. Se o manifesto reconhece a URL, a captura da área de
+   transferência também passa a pegar links do site.
+3. Use `ctx.log(…)` e rode o programa por um terminal para ver as mensagens.
+
+Os plugins embutidos (`plugins/` no repositório) são bons exemplos:
+`dropbox.js` (só reescreve a URL), `pixeldrain.js` (API JSON, hash e listas),
+`mediafire.js` (página HTML, link embaralhado em base64 e pastas),
+`googledrive.js` (formulário de confirmação) e `wetransfer.js` (POST com token CSRF).

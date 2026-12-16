@@ -2,9 +2,9 @@ import { TextEdit, LineEdit, CheckBox, Button, Palette } from "std-widgets.slint
 import { Theme } from "theme.slint";
 import { NavItem, Stat, ToolButton, Divider } from "widgets.slint";
 import { DownloadsPage, LinkRow } from "downloads.slint";
-import { SettingsPage, Settings } from "settings.slint";
+import { SettingsPage, Settings, PluginRow } from "settings.slint";
 
-export { Theme, LinkRow, Settings }
+export { Theme, LinkRow, Settings, PluginRow }
 
 // Diálogo para colar links.
 component AddDialog inherits Rectangle {
@@ -175,6 +175,9 @@ export component AppWindow inherits Window {
     // Configurações
     in-out property <Settings> settings;
     in-out property <string> saved-note;
+    in property <[PluginRow]> plugins;
+    in property <[string]> plugin-errors;
+    callback open-plugins();
 
     // Diálogo e avisos
     in-out property <bool> show-add;
@@ -303,6 +306,9 @@ export component AppWindow inherits Window {
                     vertical-stretch: 1;
                     s <=> root.settings;
                     saved-note: root.saved-note;
+                    plugins: root.plugins;
+                    plugin-errors: root.plugin-errors;
+                    open-plugins => { root.open-plugins(); }
                     pick-folder => { root.pick-folder(); }
                     save(s) => { root.save-settings(s); }
                 }

@@ -1,0 +1,27 @@
+[package]
+name = "vz-plugins"
+description = "Plugins de sites do Vazão: manifesto, runtime JavaScript isolado, registro e recarga ao vivo"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+base64 = "0.22"
+arc-swap = "1"
+async-trait = "0.1"
+notify = "9"
+regex.workspace = true
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "cookies", "gzip", "brotli"] }
+rquickjs = { version = "0.15", features = ["macro"] }
+scraper = "0.29"
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio = { version = "1", features = ["rt", "time", "sync"] }
+url = "2"
+vz-core = { path = "../vz-core" }
+
+[dev-dependencies]
+tempfile.workspace = true
+tokio = { version = "1", features = ["full"] }

@@ -13,6 +13,7 @@ tokio = { version = "1", features = ["rt", "macros", "time", "sync"] }
 vz-core = { path = "../vz-core" }
 vz-guard = { path = "../vz-guard" }
 vz-net = { path = "../vz-net" }
+vz-plugins = { path = "../vz-plugins" }
 
 [dev-dependencies]
 axum = "0.7"

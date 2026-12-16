@@ -187,13 +187,21 @@ export const manifest = {
 export async function resolve(link, ctx) { /* ... */ }
 ```
 
+**Como ficou na fase 4** (o guia completo está em [`PLUGINS.md`](PLUGINS.md)):
+
+- Cada chamada roda num runtime QuickJS novo, numa thread de bloqueio, com 64 MB e 90 s (sem contar `ctx.wait`). As funções de `ctx` são síncronas por baixo: `await` funciona, e não há futures do Rust dentro do JS.
+- `ctx`: `http` (cookies por chamada, sem rede local, até 60 requisições, corpo até 8 MB), `html` (seletores CSS com `scraper`), `regex`/`regexAll`, `url`, `base64`, `storage`, `log`, `wait`, `offline`. `captcha.request()` e `account` chegam na fase 6.
+- Além de `resolve`, o plugin pode exportar `expand` para URLs de `listPatterns` (pastas, álbuns, galerias). O link da lista fica "Aguardando: lendo a lista…" e é trocado pelos itens, já em pacotes. Listas dentro de listas são seguidas até 3 níveis.
+- Os cookies e o User-Agent da sessão do plugin seguem para o download. O hash informado pelo plugin é conferido pelo `vz-guard`.
+- Plugins embutidos: `plugins/*.js` do repositório, compilados dentro do programa. Um arquivo da pasta do usuário com o mesmo `id` os substitui.
+
 ### 8.2 Recarga ao vivo
 
 1. O `notify` vigia a pasta `plugins/`.
 2. Quando um arquivo muda, o plugin é **compilado e validado** (manifesto, padrões de URL) numa sandbox.
 3. Se passar, o novo plugin entra no registro via `arc-swap`. Os downloads em andamento terminam com a versão antiga e os novos usam a nova.
 4. Se falhar, a versão antiga continua ativa e a interface mostra o erro com a linha.
-5. As **atualizações online** vêm de um repositório de plugins **assinado (ed25519)**. Plugin sem assinatura só roda com o "modo desenvolvedor" ligado.
+5. As **atualizações online** vêm de um repositório de plugins **assinado (ed25519)**. Plugin sem assinatura só roda com o "modo desenvolvedor" ligado. *(Ainda não feito: não há repositório online. Hoje, os plugins da pasta do usuário rodam sempre, como plugins locais.)*
 
 ### 8.3 Reaproveitar os plugins do JDownloader (`tools/jd-port`)
 

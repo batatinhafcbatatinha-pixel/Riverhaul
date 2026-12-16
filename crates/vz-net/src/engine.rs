@@ -139,6 +139,27 @@ pub struct Task {
     pub conns: Conns,
     /// Limite só deste download (além do global).
     pub limit: Option<Arc<RateLimiter>>,
+    /// Ao terminar, deixa o arquivo como `.vzpart` (o engine verifica e só
+    /// então dá o nome final). O estado de retomada também fica.
+    pub keep_part: bool,
+    /// Conferir espaço livre antes de alocar o arquivo.
+    pub space: Option<SpaceCheck>,
+}
+
+/// Espaço exigido: o que ainda falta alocar + `extra × tamanho` (ex.: 1.0
+/// quando o arquivo será extraído no mesmo disco) + `margin` bytes.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SpaceCheck {
+    pub extra: f64,
+    pub margin: u64,
+}
+
+impl SpaceCheck {
+    fn check(&self, dest: &Path, to_alloc: u64, size: u64) -> Result<(), NetError> {
+        let need = to_alloc + (size as f64 * self.extra.max(0.0)) as u64 + self.margin;
+        let dir = dest.parent().unwrap_or(dest);
+        vz_guard::space::check(dir, need).map_err(|s| NetError::NoSpace(s.to_string()))
+    }
 }
 
 impl Task {
@@ -149,6 +170,8 @@ impl Task {
             dest: dest.into(),
             conns: Conns::default(),
             limit: None,
+            keep_part: false,
+            space: None,
         }
     }
 }
@@ -318,6 +341,9 @@ impl Downloader {
         remove_partial(&task.dest);
         let part = part_path(&task.dest);
         let size = resp.content_length();
+        if let (Some(sc), Some(s)) = (&task.space, size) {
+            sc.check(&task.dest, s, s)?;
+        }
         progress
             .size
             .store(size.unwrap_or(u64::MAX), Ordering::Relaxed);
@@ -364,7 +390,9 @@ impl Downloader {
                 tokio::io::AsyncWriteExt::flush(&mut file).await?;
                 file.sync_data().await?;
                 drop(file);
-                finish(&task.dest)?;
+                if !task.keep_part {
+                    finish(&task.dest)?;
+                }
                 progress.size.store(n, Ordering::Relaxed);
                 Ok(Outcome::Completed {
                     size: n,
@@ -419,6 +447,10 @@ impl Downloader {
         let resumed_from = table.done_bytes();
         let restarted = had_partial && !resumed;
 
+        if let Some(sc) = &task.space {
+            // Retomando, o arquivo já está alocado: só falta a parte extra.
+            sc.check(&task.dest, if resumed { 0 } else { size }, size)?;
+        }
         let file = if resumed {
             OpenOptions::new().write(true).open(&part)?
         } else {
@@ -590,7 +622,11 @@ impl Downloader {
             tokio::task::spawn_blocking(move || file.sync_data())
                 .await
                 .map_err(|e| NetError::Protocol(e.to_string()))??;
-            finish(&task.dest)?;
+            if task.keep_part {
+                save_complete(&meta_p, size, &etag, &last_modified)?;
+            } else {
+                finish(&task.dest)?;
+            }
             return Ok(Outcome::Completed {
                 size,
                 restarted,
@@ -789,6 +825,33 @@ fn same_validator(saved: &Option<String>, now: &Option<String>) -> bool {
 fn remove_partial(dest: &Path) {
     let _ = std::fs::remove_file(part_path(dest));
     let _ = std::fs::remove_file(meta_path(dest));
+}
+
+/// Estado de retomada de um download completo (mantido com `keep_part`
+/// para que, se o programa fechar antes da verificação, nada seja baixado
+/// de novo).
+fn save_complete(
+    meta_p: &Path,
+    size: u64,
+    etag: &Option<String>,
+    last_modified: &Option<String>,
+) -> std::io::Result<()> {
+    let m = Meta {
+        size,
+        etag: etag.clone(),
+        last_modified: last_modified.clone(),
+        segments: vec![Seg {
+            start: 0,
+            done: size,
+            end: size,
+            next: size,
+            busy: false,
+        }],
+    };
+    std::fs::write(
+        meta_p,
+        serde_json::to_vec(&m).map_err(std::io::Error::other)?,
+    )
 }
 
 /// `.vzpart` → nome final; apaga o estado de retomada.

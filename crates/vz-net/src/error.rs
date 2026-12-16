@@ -12,6 +12,8 @@ pub enum NetError {
     RemoteChanged,
     #[error("{0}")]
     Protocol(String),
+    #[error("{0}")]
+    NoSpace(String),
 }
 
 /// Erro de rede em português, sem jargão da biblioteca.
@@ -51,7 +53,7 @@ impl NetError {
     pub fn is_permanent(&self) -> bool {
         match self {
             NetError::Http(s) => (400..500).contains(s) && !matches!(s, 408 | 425 | 429),
-            NetError::RemoteChanged | NetError::Io(_) => true,
+            NetError::RemoteChanged | NetError::Io(_) | NetError::NoSpace(_) => true,
             NetError::Request(_) | NetError::Protocol(_) => false,
         }
     }

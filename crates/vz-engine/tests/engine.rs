@@ -68,6 +68,8 @@ async fn server() -> String {
 fn engine(dir: &std::path::Path, f: impl FnOnce(&mut Config)) -> Engine {
     let mut cfg = Config {
         download_dir: dir.to_path_buf(),
+        // O Defender de verdade é testado à parte (vz-guard); aqui é lento.
+        defender_scan: false,
         ..Config::default()
     };
     f(&mut cfg);
@@ -320,4 +322,140 @@ async fn forecast_uses_queue_simulation() {
     assert!(f.partial);
     assert!(f.finish_in.is_some());
     e.shutdown().await;
+}
+
+struct FakeAv(vz_engine::vz_guard::AvResult);
+impl vz_engine::vz_guard::Scanner for FakeAv {
+    fn scan(&self, _: &std::path::Path) -> vz_engine::vz_guard::AvResult {
+        self.0.clone()
+    }
+}
+
+fn reason(e: &Engine, id: LinkId) -> String {
+    match state(e, id) {
+        LinkState::Failed { reason } | LinkState::Skipped { reason } => reason,
+        s => panic!("esperava falha/ignorado, veio {s:?}"),
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn threat_goes_to_quarantine() {
+    let base = server().await;
+    let dir = tempfile::tempdir().unwrap();
+    let e = engine(dir.path(), |c| c.defender_scan = true);
+    e.set_scanner(std::sync::Arc::new(FakeAv(
+        vz_engine::vz_guard::AvResult::Threat("EICAR".into()),
+    )));
+    let id = e
+        .add_links(&[format!("{base}/500/virus.exe")], Some("p"), true)
+        .unwrap()
+        .packages[0]
+        .1[0];
+    wait_until("falha", || {
+        matches!(state(&e, id), LinkState::Failed { .. })
+    })
+    .await;
+    assert!(reason(&e, id).contains("EICAR") && reason(&e, id).contains("quarentena"));
+    assert!(!dir.path().join("p").join("virus.exe").exists());
+    assert!(!dir.path().join("p").join("virus.exe.vzpart").exists());
+    assert_eq!(
+        std::fs::read(dir.path().join("_quarentena").join("virus.exe")).unwrap(),
+        data(500, "virus.exe")
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn checksum_file_in_folder_is_enforced() {
+    let base = server().await;
+    let dir = tempfile::tempdir().unwrap();
+    let pdir = dir.path().join("p");
+    std::fs::create_dir_all(&pdir).unwrap();
+    std::fs::write(
+        pdir.join("lista.md5"),
+        "00000000000000000000000000000000  ruim.bin\n",
+    )
+    .unwrap();
+    let e = engine(dir.path(), |_| {});
+    let r = e
+        .add_links(
+            &[
+                format!("{base}/700/ruim.bin"),
+                format!("{base}/700/bom.bin"),
+            ],
+            Some("p"),
+            true,
+        )
+        .unwrap();
+    let (ruim, bom) = (r.packages[0].1[0], r.packages[0].1[1]);
+    wait_until("ambos terminarem", || {
+        matches!(state(&e, ruim), LinkState::Failed { .. }) && state(&e, bom) == LinkState::Finished
+    })
+    .await;
+    assert!(reason(&e, ruim).contains("hash"));
+    assert!(pdir.join("bom.bin").exists() && !pdir.join("ruim.bin").exists());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn identical_download_is_detected() {
+    let base = server().await;
+    let dir = tempfile::tempdir().unwrap();
+    let e = engine(dir.path(), |c| c.max_parallel = 1);
+    let mut rx = e.subscribe();
+    let a = e
+        .add_links(&[format!("{base}/900/igual.bin?a=1")], Some("p"), true)
+        .unwrap()
+        .packages[0]
+        .1[0];
+    wait_until("primeiro", || state(&e, a) == LinkState::Finished).await;
+    let b = e
+        .add_links(&[format!("{base}/900/igual.bin?b=2")], Some("p"), true)
+        .unwrap()
+        .packages[0]
+        .1[0];
+    wait_until("segundo", || state(&e, b) == LinkState::Finished).await;
+    // Não sobrescreve: a cópia ganha outro nome, e o usuário é avisado.
+    assert!(dir.path().join("p").join("igual (1).bin").exists());
+    let mut warned = false;
+    while let Ok(ev) = rx.try_recv() {
+        if let Event::Notice { text, .. } = ev {
+            warned |= text.contains("idêntico");
+        }
+    }
+    assert!(warned);
+
+    e.update_config(|c| c.delete_duplicates = true).unwrap();
+    let c = e
+        .add_links(&[format!("{base}/900/igual.bin?c=3")], Some("p"), true)
+        .unwrap()
+        .packages[0]
+        .1[0];
+    wait_until("terceiro", || {
+        matches!(state(&e, c), LinkState::Skipped { .. })
+    })
+    .await;
+    assert!(reason(&e, c).contains("idêntico"));
+    assert!(!dir.path().join("p").join("igual (2).bin").exists());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn not_enough_space_fails_with_clear_message() {
+    let base = server().await;
+    let dir = tempfile::tempdir().unwrap();
+    let e = engine(dir.path(), |c| {
+        c.disk_margin_mb = u64::MAX / (4 * 1024 * 1024)
+    });
+    let id = e
+        .add_links(&[format!("{base}/1000/grande.iso")], None, true)
+        .unwrap()
+        .packages[0]
+        .1[0];
+    wait_until("falha", || {
+        matches!(state(&e, id), LinkState::Failed { .. })
+    })
+    .await;
+    assert!(
+        reason(&e, id).starts_with("espaço insuficiente"),
+        "{}",
+        reason(&e, id)
+    );
 }

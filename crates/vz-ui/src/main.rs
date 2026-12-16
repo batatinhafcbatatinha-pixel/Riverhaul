@@ -6,6 +6,7 @@
 //! na thread principal e lê o estado a cada 500 ms (barato: SQLite em WAL).
 //! Eventos urgentes (avisos, falhas) chegam pelo barramento e viram toasts.
 
+mod notify;
 mod view;
 
 use slint::{ComponentHandle, Model, ModelRc, SharedString, Timer, TimerMode, VecModel};
@@ -421,6 +422,7 @@ fn wire_callbacks(
                 c.extract = s.extract;
                 c.verify_hash = s.verify_hash;
                 c.defender_scan = s.defender;
+                c.delete_duplicates = s.delete_duplicates;
                 c.notify_finished = s.notify_finished;
                 c.notify_failed = s.notify_failed;
             });
@@ -475,6 +477,7 @@ fn open_in_explorer(path: &Path) {
 /// Avisos do engine viram toasts; falhas também.
 fn forward_events(rt: &tokio::runtime::Runtime, engine: &Engine, ui: slint::Weak<AppWindow>) {
     let mut rx = engine.subscribe();
+    let engine = engine.clone();
     rt.spawn(async move {
         loop {
             let ev = match rx.recv().await {
@@ -482,12 +485,31 @@ fn forward_events(rt: &tokio::runtime::Runtime, engine: &Engine, ui: slint::Weak
                 Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
                 Err(_) => return,
             };
+            let cfg = engine.config();
             let msg = match ev {
                 Event::Notice { level, text } => Some((text, level == NoticeLevel::Error)),
                 Event::StateChanged {
+                    link,
                     state: LinkState::Failed { reason },
-                    ..
-                } => Some((format!("Falhou: {reason}"), true)),
+                } => {
+                    let name = engine.link(link).map(|l| l.name).unwrap_or_default();
+                    if cfg.notify_failed {
+                        notify::show("Download falhou", &format!("{name}\n{reason}"));
+                    }
+                    Some((format!("{name}: {reason}"), true))
+                }
+                Event::PackageFinished { package } => {
+                    if cfg.notify_finished {
+                        let name = engine
+                            .packages()
+                            .ok()
+                            .and_then(|ps| ps.into_iter().find(|p| p.id == package))
+                            .map(|p| p.name)
+                            .unwrap_or_default();
+                        notify::show("Download concluído", &name);
+                    }
+                    None
+                }
                 _ => None,
             };
             if let Some((text, err)) = msg {
@@ -501,7 +523,6 @@ fn forward_events(rt: &tokio::runtime::Runtime, engine: &Engine, ui: slint::Weak
         }
     });
 }
-
 /// Captura da área de transferência, como no JDownloader: ligada por padrão,
 /// pega links de arquivos (ou que um plugin reconhece) assim que são
 /// copiados — inclusive de páginas copiadas como HTML — e os coloca no

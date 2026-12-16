@@ -11,6 +11,7 @@ async-trait = "0.1"
 thiserror.workspace = true
 tokio = { version = "1", features = ["rt", "macros", "time", "sync"] }
 vz-core = { path = "../vz-core" }
+vz-guard = { path = "../vz-guard" }
 vz-net = { path = "../vz-net" }
 
 [dev-dependencies]

@@ -17,12 +17,13 @@ use vz_core::config::{Config, Connections};
 use vz_core::db::{Db, Finished, NewLink};
 use vz_core::events::{Bus, Event, NoticeLevel};
 use vz_core::fmt::{file_dest, sanitize};
-use vz_core::model::{Link, LinkId, LinkState, Package, PackageId, Priority};
+use vz_core::model::{Checksum, Link, LinkId, LinkState, Package, PackageId, Priority};
 use vz_core::order::{self, SortKey};
 use vz_core::speed::{simulate_queue, SpeedMeter};
-use vz_net::{Conns, Control, Downloader, Outcome, Progress, RateLimiter, Task};
+use vz_net::{Conns, Control, Downloader, Outcome, Progress, RateLimiter, SpaceCheck, Task};
 
 pub use vz_core;
+pub use vz_guard;
 pub use vz_net;
 
 #[derive(Debug, thiserror::Error)]
@@ -82,6 +83,7 @@ struct Inner {
     bus: Bus,
     dl: Downloader,
     resolver: RwLock<Arc<dyn Resolver>>,
+    scanner: RwLock<Arc<dyn vz_guard::Scanner>>,
     running: Mutex<HashMap<LinkId, Running>>,
     wake: Notify,
     shutdown: AtomicBool,
@@ -119,6 +121,7 @@ impl Engine {
             bus: Bus::default(),
             dl: Downloader::new(limiter),
             resolver: RwLock::new(Arc::new(Direct)),
+            scanner: RwLock::new(Arc::new(vz_guard::Defender)),
             running: Mutex::new(HashMap::new()),
             wake: Notify::new(),
             shutdown: AtomicBool::new(false),
@@ -139,6 +142,11 @@ impl Engine {
     /// links que um plugin reconhece ou que apontam para um arquivo.
     pub fn wants_url(&self, url: &str) -> bool {
         self.inner.resolver.read().unwrap().accepts(url) || resolve::looks_like_file(url)
+    }
+
+    /// Troca o antivírus (testes, ou outro scanner no futuro).
+    pub fn set_scanner(&self, s: Arc<dyn vz_guard::Scanner>) {
+        *self.inner.scanner.write().unwrap() = s;
     }
 
     pub fn subscribe(&self) -> broadcast::Receiver<Event> {
@@ -389,6 +397,10 @@ impl Engine {
     // Leitura
     // ------------------------------------------------------------------
 
+    pub fn link(&self, id: LinkId) -> Result<Link> {
+        Ok(self.inner.db.lock().unwrap().link(id)?)
+    }
+
     pub fn packages(&self) -> Result<Vec<Package>> {
         Ok(self.inner.db.lock().unwrap().packages()?)
     }
@@ -600,44 +612,46 @@ fn launch(inner: &Arc<Inner>, link: Link) -> Result<()> {
     Ok(())
 }
 
-async fn run(inner: Arc<Inner>, link: Link, ctl: Control, progress: Arc<Progress>) {
-    let resolver = inner.resolver.read().unwrap().clone();
-    let outcome: std::result::Result<Outcome, String> = async {
-        let res = resolver.resolve(&link).await?;
-        let pkg = inner
-            .db
-            .lock()
-            .unwrap()
-            .package(link.package)
-            .map_err(|e| e.to_string())?;
-        let name = res.name.clone().unwrap_or_else(|| link.name.clone());
-        let cfg = inner.cfg.read().unwrap().clone();
-        let host_max = res.max_connections.unwrap_or(u8::MAX).max(1);
-        let conns = match cfg.connections {
-            Connections::Auto => Conns::Auto {
-                max: host_max.min(16),
-            },
-            Connections::Fixed(n) => Conns::Fixed(n.min(host_max)),
-        };
-        let task = Task {
-            url: res.url,
-            headers: res.headers,
-            dest: file_dest(&pkg.dest, &name),
-            conns,
-            limit: None,
-        };
-        inner
-            .dl
-            .download(&task, &progress, &ctl)
-            .await
-            .map_err(|e| e.to_string())
-    }
-    .await;
+/// Resultado de uma tarefa, já depois da verificação.
+enum Done {
+    Finished {
+        size: u64,
+        path: PathBuf,
+        sha256: String,
+        duplicate_of: Option<PathBuf>,
+    },
+    Skipped(String),
+    Paused,
+    Cancelled,
+    Failed(String),
+}
 
+const MB: u64 = 1024 * 1024;
+
+/// Será extraído depois? (conta o dobro de espaço na checagem de disco)
+fn is_archive(name: &str) -> bool {
+    let n = name.to_ascii_lowercase();
+    let ext = n.rsplit('.').next().unwrap_or("");
+    matches!(
+        ext,
+        "zip" | "7z" | "rar" | "tar" | "gz" | "tgz" | "xz" | "bz2" | "zst"
+    ) || (ext.len() == 3 && ext.chars().all(|c| c.is_ascii_digit()))
+        || (ext.len() == 3 && ext.starts_with('r') && ext[1..].chars().all(|c| c.is_ascii_digit()))
+}
+
+/// Arquivo já baixado (no histórico e ainda no disco) com este hash.
+fn existing_with_hash(inner: &Inner, hash: &Checksum, except: Option<&Path>) -> Option<PathBuf> {
+    let paths = inner.db.lock().unwrap().find_by_hash(hash).ok()?;
+    paths
+        .into_iter()
+        .find(|p| Some(p.as_path()) != except && p.is_file())
+}
+
+async fn run(inner: Arc<Inner>, link: Link, ctl: Control, progress: Arc<Progress>) {
+    let done = process(&inner, &link, &ctl, &progress).await;
     let r = inner.running.lock().unwrap().remove(&link.id);
     let remove_after = r.as_ref().and_then(|r| r.remove_after);
-    let res = finish(&inner, &link, &progress, r, outcome, remove_after);
-    if let Err(e) = res {
+    if let Err(e) = finish(&inner, &link, &progress, r, done, remove_after) {
         inner.bus.emit(Event::Notice {
             level: NoticeLevel::Error,
             text: e.to_string(),
@@ -646,12 +660,140 @@ async fn run(inner: Arc<Inner>, link: Link, ctl: Control, progress: Arc<Progress
     inner.wake.notify_one();
 }
 
+/// Baixa e verifica. O link continua ocupando a vaga durante a verificação.
+async fn process(inner: &Arc<Inner>, link: &Link, ctl: &Control, progress: &Arc<Progress>) -> Done {
+    let cfg = inner.cfg.read().unwrap().clone();
+
+    // Duplicado antes de baixar: o site informou o hash e já temos o arquivo.
+    if cfg.skip_duplicates {
+        if let Some(p) = link
+            .expected_hash
+            .as_ref()
+            .and_then(|h| existing_with_hash(inner, h, None))
+        {
+            return Done::Skipped(format!("já baixado em {}", p.display()));
+        }
+    }
+
+    let resolver = inner.resolver.read().unwrap().clone();
+    let res = match resolver.resolve(link).await {
+        Ok(r) => r,
+        Err(e) => return Done::Failed(e),
+    };
+    let pkg = match inner.db.lock().unwrap().package(link.package) {
+        Ok(p) => p,
+        Err(e) => return Done::Failed(e.to_string()),
+    };
+    let name = res.name.clone().unwrap_or_else(|| link.name.clone());
+    let host_max = res.max_connections.unwrap_or(u8::MAX).max(1);
+    let conns = match cfg.connections {
+        Connections::Auto => Conns::Auto {
+            max: host_max.min(16),
+        },
+        Connections::Fixed(n) => Conns::Fixed(n.min(host_max)),
+    };
+    let dest = file_dest(&pkg.dest, &name);
+    let task = Task {
+        url: res.url,
+        headers: res.headers,
+        dest: dest.clone(),
+        conns,
+        limit: None,
+        keep_part: true,
+        space: Some(SpaceCheck {
+            extra: if cfg.extract && is_archive(&name) {
+                1.0
+            } else {
+                0.0
+            },
+            margin: cfg.disk_margin_mb * MB,
+        }),
+    };
+    let size = match inner.dl.download(&task, progress, ctl).await {
+        Ok(Outcome::Completed { size, .. }) => size,
+        Ok(Outcome::Paused) => return Done::Paused,
+        Ok(Outcome::Cancelled) => return Done::Cancelled,
+        Err(e) => return Done::Failed(e.to_string()),
+    };
+
+    // Verificação: o arquivo ainda está como .vzpart, fora do nome final.
+    if let Err(e) = set_state(inner, link.id, LinkState::Verifying) {
+        return Done::Failed(e.to_string());
+    }
+    let part = vz_net::part_path(&dest);
+    let expected = link
+        .expected_hash
+        .clone()
+        .or_else(|| vz_guard::sidecar::find_expected(&pkg.dest, &name));
+    let opts = vz_guard::Options {
+        verify_hash: cfg.verify_hash,
+        antivirus: cfg.defender_scan,
+    };
+    let scanner = inner.scanner.read().unwrap().clone();
+    let verdict = {
+        let part = part.clone();
+        tokio::task::spawn_blocking(move || {
+            vz_guard::verify(&part, expected.as_ref(), opts, &*scanner)
+        })
+        .await
+    };
+    let verdict = match verdict {
+        Ok(Ok(v)) => v,
+        Ok(Err(e)) => {
+            return Done::Failed(format!(
+                "não foi possível ler o arquivo baixado ({e}); o antivírus pode tê-lo removido"
+            ))
+        }
+        Err(e) => return Done::Failed(format!("falha interna na verificação: {e}")),
+    };
+    let _ = std::fs::remove_file(vz_net::meta_path(&dest));
+    if let Some(problem) = verdict.problem() {
+        let qdir = cfg.download_dir.join("_quarentena");
+        return match vz_guard::quarantine::quarantine(&part, &qdir, &name, &problem) {
+            Ok(q) => Done::Failed(format!(
+                "{problem}; movido para a quarentena ({})",
+                q.display()
+            )),
+            Err(e) => {
+                let _ = std::fs::remove_file(&part);
+                Done::Failed(format!(
+                    "{problem}; arquivo apagado (quarentena indisponível: {e})"
+                ))
+            }
+        };
+    }
+
+    // Aprovado: ganha o nome final, sem sobrescrever outro arquivo.
+    let final_path = vz_guard::quarantine::unique_path(&pkg.dest, &vz_core::fmt::sanitize(&name));
+    if let Err(e) = std::fs::rename(&part, &final_path) {
+        return Done::Failed(format!("não foi possível dar o nome final ao arquivo: {e}"));
+    }
+    let sha = Checksum {
+        algo: "sha256".into(),
+        hex: verdict.sha256.clone(),
+    };
+    let duplicate_of = existing_with_hash(inner, &sha, Some(&final_path));
+    if let (Some(dup), true) = (&duplicate_of, cfg.delete_duplicates) {
+        let _ = std::fs::remove_file(&final_path);
+        return Done::Skipped(format!(
+            "idêntico a {}; a cópia nova foi apagada",
+            dup.display()
+        ));
+    }
+    Done::Finished {
+        size,
+        path: final_path,
+        sha256: verdict.sha256,
+        duplicate_of,
+    }
+}
+
 fn finish(
     inner: &Arc<Inner>,
     link: &Link,
     progress: &Progress,
     r: Option<Running>,
-    outcome: std::result::Result<Outcome, String>,
+    done: Done,
     remove_after: Option<bool>,
 ) -> Result<()> {
     let id = link.id;
@@ -671,23 +813,37 @@ fn finish(
         let mut db = inner.db.lock().unwrap();
         db.save_progress(&[(id, progress.done(), progress.size())])?;
     }
-    match outcome {
-        Ok(Outcome::Completed { size, .. }) => {
+    match done {
+        Done::Finished {
+            size,
+            path,
+            sha256,
+            duplicate_of,
+        } => {
             let db = inner.db.lock().unwrap();
-            let pkg = db.package(link.package)?;
             let r = r.as_ref();
             let elapsed = r.map(|r| r.started.elapsed()).unwrap_or_default();
             let fresh = size.saturating_sub(r.map(|r| r.start_done).unwrap_or(0));
+            let final_name = path
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_else(|| link.name.clone());
+            if final_name != link.name {
+                db.set_name(id, &final_name)?;
+            }
             db.record_finished(&Finished {
                 url: link.url.clone(),
                 host: link.host.clone(),
-                name: link.name.clone(),
-                path: file_dest(&pkg.dest, &link.name),
+                name: final_name.clone(),
+                path: path.clone(),
                 size,
-                hash: None,
+                hash: Some(Checksum {
+                    algo: "sha256".into(),
+                    hex: sha256,
+                }),
                 duration_ms: elapsed.as_millis() as u64,
             })?;
-            if elapsed >= Duration::from_secs(1) && fresh >= 1024 * 1024 {
+            if elapsed >= Duration::from_secs(1) && fresh >= MB {
                 db.record_host_speed(&link.host, false, fresh as f64 / elapsed.as_secs_f64())?;
             }
             // Marcar e conferir o pacote sob a mesma trava: se duas partes
@@ -703,23 +859,31 @@ fn finish(
                 link: id,
                 state: LinkState::Finished,
             });
+            if let Some(dup) = duplicate_of {
+                inner.bus.emit(Event::Notice {
+                    level: NoticeLevel::Info,
+                    text: format!(
+                        "{final_name} é idêntico a {} (já baixado antes)",
+                        dup.display()
+                    ),
+                });
+            }
             if all_done {
                 inner.bus.emit(Event::PackageFinished {
                     package: link.package,
                 });
             }
         }
+        Done::Skipped(reason) => set_state(inner, id, LinkState::Skipped { reason })?,
         // Pausado porque o programa está fechando: continua na próxima abertura.
-        Ok(Outcome::Paused) if inner.shutdown.load(Ordering::SeqCst) => {
+        Done::Paused if inner.shutdown.load(Ordering::SeqCst) => {
             set_state(inner, id, LinkState::Queued)?
         }
-        Ok(Outcome::Paused) => set_state(inner, id, LinkState::Paused)?,
-        Ok(Outcome::Cancelled) => set_state(inner, id, LinkState::Paused)?,
-        Err(reason) => set_state(inner, id, LinkState::Failed { reason })?,
+        Done::Paused | Done::Cancelled => set_state(inner, id, LinkState::Paused)?,
+        Done::Failed(reason) => set_state(inner, id, LinkState::Failed { reason })?,
     }
     Ok(())
 }
-
 /// Atualiza velocidades, emite progresso e grava no banco em lote.
 async fn ticker(inner: Arc<Inner>) {
     let tick = Duration::from_millis(500);

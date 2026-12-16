@@ -16,6 +16,7 @@ export struct Settings {
     extract: bool,
     verify-hash: bool,
     defender: bool,
+    delete-duplicates: bool,
     notify-finished: bool,
     notify-failed: bool,
 }
@@ -120,6 +121,12 @@ export component SettingsPage inherits Rectangle {
                     label: "Analisar com o Windows Defender";
                     hint: "Arquivos com ameaça vão para a quarentena.";
                     Toggle { y: (parent.height - self.height) / 2; checked <=> root.s.defender; }
+                }
+                Divider { }
+                FormRow {
+                    label: "Apagar cópias idênticas";
+                    hint: "Se o arquivo novo for igual a um já baixado (mesmo SHA-256). Desligado: só avisa.";
+                    Toggle { y: (parent.height - self.height) / 2; checked <=> root.s.delete-duplicates; }
                 }
                 Divider { }
                 FormRow {

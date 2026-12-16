@@ -1,6 +1,6 @@
 # Vazão
 
-> Nome provisório. **Fase atual:** 3, a segurança. As fases 0 (base), 1 (motor) e 2 (interface) estão prontas. Veja o [roadmap](docs/ARQUITETURA.md#20-roadmap).
+> Nome provisório. **Fase atual:** 4, os plugins. As fases 0 (base), 1 (motor), 2 (interface) e 3 (segurança) estão prontas. Veja o [roadmap](docs/ARQUITETURA.md#20-roadmap).
 
 ## Desenvolvimento
 

@@ -57,6 +57,11 @@ pub struct Config {
     pub delete_archives_after_extract: bool,
     pub verify_hash: bool,
     pub defender_scan: bool,
+    /// Não baixar se o site informa um hash que já temos no disco.
+    pub skip_duplicates: bool,
+    /// Depois de baixar, apagar a cópia nova se for idêntica a uma antiga
+    /// (desligado: só avisa).
+    pub delete_duplicates: bool,
     /// Folga exigida além do tamanho do pacote, em MB.
     pub disk_margin_mb: u64,
     pub notify_finished: bool,
@@ -86,6 +91,8 @@ impl Default for Config {
             delete_archives_after_extract: false,
             verify_hash: true,
             defender_scan: cfg!(windows),
+            skip_duplicates: true,
+            delete_duplicates: false,
             disk_margin_mb: 512,
             notify_finished: true,
             notify_failed: true,

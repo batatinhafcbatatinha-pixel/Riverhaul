@@ -12,7 +12,9 @@ mod io;
 pub mod limiter;
 pub mod segments;
 
-pub use engine::{Conns, Control, Downloader, Options, Outcome, Progress, Signal, Task};
+pub use engine::{
+    Conns, Control, Downloader, Options, Outcome, Progress, Signal, SpaceCheck, Task,
+};
 pub use error::NetError;
 pub use io::{meta_path, part_path};
 pub use limiter::RateLimiter;

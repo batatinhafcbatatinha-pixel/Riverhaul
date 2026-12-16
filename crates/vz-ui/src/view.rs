@@ -78,6 +78,7 @@ pub fn settings_from(c: &Config) -> Settings {
         extract: c.extract,
         verify_hash: c.verify_hash,
         defender: c.defender_scan,
+        delete_duplicates: c.delete_duplicates,
         notify_finished: c.notify_finished,
         notify_failed: c.notify_failed,
     }

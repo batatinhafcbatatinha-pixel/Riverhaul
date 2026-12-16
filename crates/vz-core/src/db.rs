@@ -325,6 +325,15 @@ impl Db {
         Ok(())
     }
 
+    /// Nome definitivo (ex.: o arquivo ganhou " (1)" para não sobrescrever).
+    pub fn set_name(&self, id: LinkId, name: &str) -> Result<()> {
+        self.conn.execute(
+            "UPDATE links SET name = ?1 WHERE id = ?2",
+            params![name, id.0],
+        )?;
+        Ok(())
+    }
+
     pub fn set_priority(&self, id: LinkId, p: Priority) -> Result<()> {
         self.conn.execute(
             "UPDATE links SET priority = ?1 WHERE id = ?2",

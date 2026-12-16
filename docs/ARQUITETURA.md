@@ -264,6 +264,8 @@ baixado (staging) → hash → Defender → [extração] → Defender nos extra�
 - **Defender**: `MpCmdRun.exe -Scan -ScanType 3 -File <arquivo> -DisableRemediation`. Esse fluxo vem do `verify.rs` do buscador-roms.
 - **Duplicados por hash**: o hash final vai para o banco. Se um arquivo idêntico já existir, o programa oferece "manter os dois", "apagar o novo" ou "criar hardlink".
 
+> **Pendente (fase 3 entregou o pipeline):** lista de bloqueio de domínios, aviso para executáveis, diálogo de falta de espaço com "liberar / trocar pasta / baixar mesmo assim" (hoje o download falha com erro claro) e a opção "criar hardlink" para duplicados (hoje: manter os dois ou apagar o novo).
+
 ---
 
 ## 12. Extração (`vz-extract`)

@@ -356,3 +356,57 @@ async fn throughput_local() {
         println!("{name}: {mb} MiB em {s:.2}s = {:.0} MiB/s", mb as f64 / s);
     }
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn keep_part_waits_for_verification_and_resumes_instantly() {
+    let data = bytes(2 * 1024 * 1024, 10);
+    let (base, _) = server(data.clone()).await;
+    let dir = tempfile::tempdir().unwrap();
+    let dest = dir.path().join("k.bin");
+    let mut t = Task::new(format!("{base}/f"), &dest);
+    t.keep_part = true;
+    let out = dl()
+        .download(&t, &Arc::new(Progress::default()), &Control::new())
+        .await
+        .unwrap();
+    assert!(matches!(out, Outcome::Completed { .. }));
+    assert!(!dest.exists(), "nome final só depois da verificação");
+    assert_eq!(std::fs::read(part_path(&dest)).unwrap(), data);
+    assert!(meta_path(&dest).exists());
+    // Programa fechou antes de verificar: abrir de novo não baixa nada.
+    let out = dl()
+        .download(&t, &Arc::new(Progress::default()), &Control::new())
+        .await
+        .unwrap();
+    assert_eq!(
+        out,
+        Outcome::Completed {
+            size: data.len() as u64,
+            restarted: false,
+            resumed_from: data.len() as u64
+        }
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn no_space_fails_before_allocating() {
+    let data = bytes(1024 * 1024, 11);
+    let (base, _) = server(data).await;
+    let dir = tempfile::tempdir().unwrap();
+    let dest = dir.path().join("s.bin");
+    for path in ["f", "plain"] {
+        let mut t = Task::new(format!("{base}/{path}"), &dest);
+        t.space = Some(vz_net::SpaceCheck {
+            extra: 1.0,
+            margin: u64::MAX / 4,
+        });
+        let r = dl()
+            .download(&t, &Arc::new(Progress::default()), &Control::new())
+            .await;
+        match r {
+            Err(NetError::NoSpace(msg)) => assert!(msg.contains("espaço insuficiente"), "{msg}"),
+            other => panic!("{path}: {other:?}"),
+        }
+        assert!(!part_path(&dest).exists());
+    }
+}

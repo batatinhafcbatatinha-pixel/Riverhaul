@@ -1,0 +1,22 @@
+[package]
+name = "vz-net"
+description = "Motor de download do Vazão: multi-segmento, retomada e limite de velocidade"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+bytes = "1"
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "stream", "http2"] }
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio = { version = "1", features = ["rt", "macros", "time", "sync", "fs"] }
+
+[dev-dependencies]
+axum = "0.7"
+tempfile.workspace = true
+tokio = { version = "1", features = ["full"] }
+tower-http = { version = "0.6", features = ["fs"] }

@@ -1,0 +1,20 @@
+[package]
+name = "vz-engine"
+description = "Fachada do Vazão: fila, agendador, workers e eventos sobre o motor de download"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+async-trait = "0.1"
+thiserror.workspace = true
+tokio = { version = "1", features = ["rt", "macros", "time", "sync"] }
+vz-core = { path = "../vz-core" }
+vz-net = { path = "../vz-net" }
+
+[dev-dependencies]
+axum = "0.7"
+bytes = "1"
+tempfile.workspace = true
+tokio = { version = "1", features = ["full"] }

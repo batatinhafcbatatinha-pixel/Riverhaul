@@ -304,6 +304,16 @@ impl Db {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
+    /// Chamar uma vez ao abrir: links que estavam em andamento quando o
+    /// programa fechou (ou caiu) voltam para a fila. Devolve quantos.
+    pub fn recover_interrupted(&self) -> Result<usize> {
+        Ok(self.conn.execute(
+            "UPDATE links SET state = 'queued', reason = NULL \
+             WHERE state IN ('downloading', 'verifying', 'extracting')",
+            [],
+        )?)
+    }
+
     pub fn set_state(&self, id: LinkId, state: &LinkState) -> Result<()> {
         let n = self.conn.execute(
             "UPDATE links SET state = ?1, reason = ?2 WHERE id = ?3",
@@ -488,8 +498,10 @@ mod tests {
         db.save_progress(&[(l.id, 40, Some(100))]).unwrap();
         let back = db.link(l.id).unwrap();
         assert_eq!((back.done, back.size), (40, Some(100)));
-        // "downloading" no banco = programa fechou no meio → volta para a fila.
-        assert_eq!(back.state, LinkState::Queued);
+        assert_eq!(back.state, LinkState::Downloading);
+        // Ao abrir de novo, o que ficou "em andamento" volta para a fila.
+        assert_eq!(db.recover_interrupted().unwrap(), 1);
+        assert_eq!(db.link(l.id).unwrap().state, LinkState::Queued);
 
         db.set_state(
             l.id,

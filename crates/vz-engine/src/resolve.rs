@@ -1,0 +1,96 @@
+//! Ponto de extensão para plugins: transformar o link do usuário na URL
+//! que realmente baixa o arquivo (com cookies, cabeçalhos etc.).
+
+use async_trait::async_trait;
+use vz_core::model::Link;
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Resolved {
+    pub url: String,
+    pub headers: Vec<(String, String)>,
+    /// Nome definitivo, se o plugin souber.
+    pub name: Option<String>,
+    /// Conexões máximas que o host aceita para este arquivo.
+    pub max_connections: Option<u8>,
+}
+
+#[async_trait]
+pub trait Resolver: Send + Sync {
+    async fn resolve(&self, link: &Link) -> Result<Resolved, String>;
+
+    /// Downloads simultâneos permitidos no host.
+    fn host_slots(&self, _host: &str) -> Option<usize> {
+        None
+    }
+}
+
+/// Sem plugin: a URL já é o arquivo.
+pub struct Direct;
+
+#[async_trait]
+impl Resolver for Direct {
+    async fn resolve(&self, link: &Link) -> Result<Resolved, String> {
+        Ok(Resolved {
+            url: link.url.clone(),
+            ..Resolved::default()
+        })
+    }
+}
+
+/// Nome do arquivo a partir da URL: último segmento do caminho, decodificado.
+pub fn name_from_url(url: &str) -> String {
+    let path = url.split(['?', '#']).next().unwrap_or("");
+    let path = path.split_once("://").map_or(path, |(_, r)| r);
+    let last = path
+        .split_once('/')
+        .map_or("", |(_, p)| p)
+        .rsplit('/')
+        .next()
+        .unwrap_or("");
+    let decoded = percent_decode(last);
+    let t = decoded.trim();
+    if t.is_empty() {
+        "download".into()
+    } else {
+        t.to_string()
+    }
+}
+
+fn percent_decode(s: &str) -> String {
+    let b = s.as_bytes();
+    let mut out = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] == b'%'
+            && i + 2 < b.len()
+            && b[i + 1].is_ascii_hexdigit()
+            && b[i + 2].is_ascii_hexdigit()
+        {
+            let hex = |c: u8| (c as char).to_digit(16).unwrap_or(0) as u8;
+            out.push(hex(b[i + 1]) * 16 + hex(b[i + 2]));
+            i += 3;
+            continue;
+        }
+        out.push(b[i]); // `+` é literal no caminho (só vira espaço em query)
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn names() {
+        assert_eq!(
+            name_from_url("https://h.com/a/b/Meu%20Arquivo.part1.rar?x=1"),
+            "Meu Arquivo.part1.rar"
+        );
+        assert_eq!(name_from_url("https://h.com/"), "download");
+        assert_eq!(name_from_url("https://h.com"), "download");
+        assert_eq!(name_from_url("https://h.com/f%C3%A9rias.zip"), "férias.zip");
+        assert_eq!(name_from_url("https://h.com/bad%zz.bin"), "bad%zz.bin");
+        assert_eq!(name_from_url("https://h.com/x%2"), "x%2");
+    }
+}

@@ -122,8 +122,9 @@ impl LinkState {
             "collected" => Self::Collected,
             "queued" => Self::Queued,
             "waiting" => Self::Waiting { reason: r },
-            // Um download interrompido (programa fechado) volta para a fila.
-            "downloading" | "verifying" | "extracting" => Self::Queued,
+            "downloading" => Self::Downloading,
+            "verifying" => Self::Verifying,
+            "extracting" => Self::Extracting,
             "paused" => Self::Paused,
             "finished" => Self::Finished,
             "skipped" => Self::Skipped { reason: r },
@@ -223,10 +224,13 @@ mod tests {
     }
 
     #[test]
-    fn state_roundtrip_and_recovery() {
+    fn state_roundtrip() {
         for s in [
             LinkState::Collected,
             LinkState::Queued,
+            LinkState::Downloading,
+            LinkState::Verifying,
+            LinkState::Extracting,
             LinkState::Paused,
             LinkState::Finished,
             LinkState::Failed {
@@ -242,10 +246,6 @@ mod tests {
             let back = LinkState::from_parts(s.kind(), s.reason().map(str::to_owned));
             assert_eq!(back, s);
         }
-        assert_eq!(
-            LinkState::from_parts("downloading", None),
-            LinkState::Queued
-        );
     }
 
     #[test]

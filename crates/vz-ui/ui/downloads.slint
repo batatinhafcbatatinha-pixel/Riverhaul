@@ -19,6 +19,8 @@ export struct LinkRow {
     selected: bool,
     // linha de cabeçalho do pacote (id = -id do pacote)
     header: bool,
+    // velocidade e tempo são o chute do histórico do host (ainda não começou)
+    estimate: bool,
 }
 
 component Header inherits Rectangle {
@@ -116,7 +118,7 @@ component Row inherits Rectangle {
         Text {
             width: 84px;
             text: item.speed;
-            color: Theme.text;
+            color: item.estimate ? Theme.muted : Theme.text;
             font-size: Theme.fs-small;
             horizontal-alignment: right;
             vertical-alignment: center;

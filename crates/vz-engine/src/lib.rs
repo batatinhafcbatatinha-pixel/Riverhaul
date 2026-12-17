@@ -71,6 +71,9 @@ pub struct LinkView {
     /// Tempo restante (otimista, pessimista).
     pub eta: Option<(Duration, Duration)>,
     pub connections: usize,
+    /// "Chute" de velocidade antes de começar: mediana dos últimos
+    /// downloads do mesmo host (bytes/s). Só para links parados.
+    pub guess: Option<f64>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -1047,6 +1050,19 @@ impl Engine {
     pub fn snapshot(&self) -> Result<Vec<LinkView>> {
         let mut links = self.inner.db.lock().unwrap().links()?;
         order::sort(&mut links, self.config().sort);
+        // Chute por host, uma consulta por host, antes de travar `running`.
+        let mut guesses: HashMap<String, Option<f64>> = HashMap::new();
+        {
+            let db = self.inner.db.lock().unwrap();
+            for l in links.iter().filter(|l| {
+                matches!(l.state, LinkState::Queued | LinkState::Collected | LinkState::Paused)
+            }) {
+                if !guesses.contains_key(&l.host) {
+                    let g = db.host_speed_guess(&l.host, false, 10).ok().flatten();
+                    guesses.insert(l.host.clone(), g.filter(|b| *b > 0.0));
+                }
+            }
+        }
         let run = self.inner.running.lock().unwrap();
         Ok(links
             .into_iter()
@@ -1058,10 +1074,12 @@ impl Engine {
                         eta: link.remaining().and_then(|rem| r.meter.eta_range(rem)),
                         speed: r.meter.speed(),
                         connections: r.progress.connections(),
+                        guess: None,
                         link,
                     }
                 }
                 None => LinkView {
+                    guess: guesses.get(&link.host).copied().flatten(),
                     link,
                     speed: 0.0,
                     eta: None,

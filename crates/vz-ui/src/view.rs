@@ -474,6 +474,10 @@ pub fn eta_text(eta: Option<(Duration, Duration)>) -> String {
 pub fn row(v: &LinkView, pkgs: &[Package], selected: bool) -> LinkRow {
     let l = &v.link;
     let downloading = l.state == LinkState::Downloading;
+    // Chute do histórico do host, só para quem ainda vai baixar.
+    let guess = v.guess.filter(|_| {
+        matches!(l.state, LinkState::Queued | LinkState::Collected | LinkState::Paused)
+    });
     LinkRow {
         id: l.id.0 as i32,
         name: l.name.clone().into(),
@@ -490,17 +494,22 @@ pub fn row(v: &LinkView, pkgs: &[Package], selected: bool) -> LinkRow {
         sizes: sizes_text(v).into(),
         speed: if downloading && v.speed > 0.0 {
             human_speed(v.speed).into()
+        } else if let Some(g) = guess {
+            format!("≈ {}", human_speed(g)).into()
         } else {
             "".into()
         },
         eta: if downloading {
             eta_text(v.eta).into()
+        } else if let (Some(g), Some(rem)) = (guess, l.remaining()) {
+            format!("≈ {}", human_duration(Duration::from_secs_f64(rem as f64 / g))).into()
         } else {
             "".into()
         },
         priority: l.priority as i32,
         selected,
         header: false,
+        estimate: !downloading && guess.is_some(),
     }
 }
 
@@ -595,6 +604,7 @@ fn package_row(
         priority: 0,
         selected: members.iter().all(|v| selected.contains(&v.link.id.0)),
         header: true,
+        estimate: false,
     }
 }
 
@@ -841,6 +851,7 @@ mod tests {
             speed: if done > 0 && done < 100 { 10.0 } else { 0.0 },
             eta: None,
             connections: 0,
+            guess: (id == 2).then_some(2.0 * 1048576.0),
         };
         let pkg = |id: i64, name: &str| Package {
             id: PackageId(id),
@@ -871,5 +882,10 @@ mod tests {
         assert_eq!(h.state, "downloading");
         assert!((h.progress - 0.75).abs() < 1e-6);
         assert!(!rows[3].header);
+        // Link 2, na fila, mostra o chute do histórico do host.
+        assert!(rows[3].estimate);
+        assert!(rows[3].speed.starts_with("≈ "), "{}", rows[3].speed);
+        assert!(rows[3].eta.starts_with("≈ "), "{}", rows[3].eta);
+        assert!(!rows[1].estimate);
     }
 }

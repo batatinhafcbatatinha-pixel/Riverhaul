@@ -343,6 +343,13 @@ Na prática, o que denuncia é o *visual padrão de template*. Regras:
 - **Microinterações curtas** (120 a 180 ms), sem animação decorativa.
 - **Teclado**: atalhos, menu de contexto completo e seleção múltipla.
 - Tema **claro, escuro e seguir o sistema**, definidos por tokens de design. Nenhuma cor fica fixa nas telas.
+- **Contraste medido**: texto secundário com pelo menos 4,5:1 sobre o fundo; o tom mais apagado (3:1) só em detalhe que não carrega informação sozinho.
+- **Dois raios**: um para controles (4 px) e outro para superfícies (6 px). Cada superfície tem **uma** borda fina **ou** sombra, nunca as duas.
+- **Um botão preenchido por tela**. Os outros são contorno (sozinhos num formulário) ou texto (barras de ferramentas). Ação destrutiva em vermelho, sem caixa.
+- **Títulos em caixa normal**, sem versalete espaçado; escala de tipo com passos claros (11,5 / 13 / 14 / 18 / 22 px).
+- **Chips só para filtros**, nunca como etiqueta decorativa. A faixa colorida à esquerda é só para avisos que pedem ação.
+- **Tabela em vez de cartões**: contas, estatísticas e resultados de busca são listas alinhadas, com números à direita.
+- Referências usadas na revisão: "12 signs a screen was made by AI" (pdudchenko.com), "signs-of-ai-design" (febbhav, GitHub), "Design IA générique" (noqode.fr) e "Signs of AI-generated UI" (innovatemap.com).
 
 ---
 
@@ -395,20 +402,20 @@ Na prática, o que denuncia é o *visual padrão de template*. Regras:
 
 Os critérios abaixo são metas. O [guia de uso e validação](USO.md) descreve o que já está integrado e as limitações conhecidas. O conversor fica em `crates/jd-port`, os modelos nativos em `crates/vz-plugins/src/templates.rs` e a extração em `crates/vz-engine/src/extract.rs`.
 
-| Fase | Entrega | Pronto quando |
-|---|---|---|
-| **0. Base** | Workspace, CI, `vz-core` (tipos, banco, eventos), `paths`, configuração | `cargo test` verde, banco migrando |
-| **1. Motor** | `vz-net` multi-segmento, retomada, limite de velocidade, workers, ETA | Baixa um arquivo de 5 GB na velocidade da linha, pausa e retoma sem perder bytes |
-| **2. Interface mínima** | Slint: Downloads + Coletor + Configurações, tema claro e escuro | Uso diário possível com links diretos |
-| **3. Segurança** | Staging, hash, Defender, quarentena, espaço em disco, duplicados, notificações | Pipeline completo da seção 11 |
-| **4. Plugins** | Trait, runtime JS, recarga ao vivo, `PLUGINS.md`, 5 hosts de exemplo | Plugin editado é recarregado sem reiniciar |
-| **5. Porte do JD** | `jd-port`: inventário, templates em Rust, conversão assistida, top 50 hosts | Os 50 hosts mais populares funcionando e testados |
-| **6. Contas e captcha** | Cofre, login por WebView, janela de captcha, serviços de captcha | Conta premium usada automaticamente |
-| **7. Extração** | 7z, senhas, workers fixos e automáticos | Pacote RAR multiparte extraído sozinho |
-| **8. Vídeo** | yt-dlp, diálogo de formato, predefinições | Escolha de 1080p + legenda funcionando |
-| **9. API** | REST, WebSocket, Click'n'Load, CLI, OpenAPI | Extensão de navegador do JD envia links para o Vazão |
-| **10. Busca e estatísticas** | FTS5, telas de estatísticas | — |
-| **11. Mobile** | App leve usando a API remota | — |
+| Fase | Entrega | Pronto quando | Situação |
+|---|---|---|---|
+| **0. Base** | Workspace, CI, `vz-core` (tipos, banco, eventos), `paths`, configuração | `cargo test` verde, banco migrando | Feito |
+| **1. Motor** | `vz-net` multi-segmento, retomada, limite de velocidade, workers, ETA | Baixa um arquivo de 5 GB na velocidade da linha, pausa e retoma sem perder bytes | Feito |
+| **2. Interface mínima** | Slint: Downloads + Coletor + Configurações, tema claro e escuro | Uso diário possível com links diretos | Feito; lista agrupada por pacote, menu de contexto e telas em tabela |
+| **3. Segurança** | Staging, hash, Defender, quarentena, espaço em disco, duplicados, notificações | Pipeline completo da seção 11 | Feito |
+| **4. Plugins** | Trait, runtime JS, recarga ao vivo, `PLUGINS.md`, 5 hosts de exemplo | Plugin editado é recarregado sem reiniciar | Feito |
+| **5. Porte do JD** | `jd-port`: inventário, templates em Rust, conversão assistida, top 50 hosts | Os 50 hosts mais populares funcionando e testados | Conversor e modelos prontos; falta validar os 50 hosts mais populares |
+| **6. Contas e captcha** | Cofre, login por WebView, janela de captcha, serviços de captcha | Conta premium usada automaticamente | Feito; consulta da conta no site existe para o Pixeldrain |
+| **7. Extração** | 7z, senhas, workers fixos e automáticos | Pacote RAR multiparte extraído sozinho | Feito, com admissão por CPU, RAM e disco |
+| **8. Vídeo** | yt-dlp, diálogo de formato, predefinições | Escolha de 1080p + legenda funcionando | Feito |
+| **9. API** | REST, WebSocket, Click'n'Load, CLI, OpenAPI | Extensão de navegador do JD envia links para o Vazão | Feito |
+| **10. Busca e estatísticas** | FTS5, telas de estatísticas | — | Feito |
+| **11. Mobile** | App leve usando a API remota | — | Página servida pelo desktop; falta validar em aparelhos |
 
 ---
 

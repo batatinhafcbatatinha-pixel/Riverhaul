@@ -24,24 +24,33 @@ export component Bar inherits Rectangle {
     }
 }
 
-// Botão de barra de ferramentas: texto, sem caixa até o hover.
+// Botão único do app, em três pesos:
+// - primary: preenchido com o destaque, no máximo um por tela;
+// - outline: secundário que fica sozinho no meio do conteúdo (formulários);
+// - padrão: texto sem caixa até o hover, para barras de ferramentas.
 export component ToolButton inherits Rectangle {
     in property <string> text;
     in property <bool> enabled: true;
     in property <bool> primary: false;
+    in property <bool> outline: false;
+    in property <bool> danger: false;
     in property <string> tip;
     callback clicked;
     height: 28px;
     min-width: label.preferred-width + 20px;
     border-radius: Theme.radius;
+    border-width: root.outline && !root.primary ? 1px : 0px;
+    border-color: ta.has-hover && root.enabled ? Theme.faint : Theme.border;
     background: root.primary ? (!root.enabled ? Theme.accent.with-alpha(0.35) : ta.pressed ? Theme.accent.darker(15%) : ta.has-hover ? Theme.accent.brighter(8%) : Theme.accent)
-        : (ta.pressed ? Theme.border : ta.has-hover && root.enabled ? Theme.hover : transparent);
-    animate background { duration: Theme.fast; }
+        : (ta.pressed && root.enabled ? Theme.border : ta.has-hover && root.enabled ? Theme.hover : root.outline ? Theme.surface : transparent);
+    animate background, border-color { duration: Theme.fast; }
     label := Text {
         text: root.text;
         font-size: Theme.fs;
         font-weight: root.primary ? 600 : 400;
-        color: root.primary ? Theme.accent-text.with-alpha(root.enabled ? 1 : 0.6) : root.enabled ? Theme.text : Theme.faint;
+        color: root.primary ? Theme.accent-text.with-alpha(root.enabled ? 1 : 0.6)
+            : !root.enabled ? Theme.faint
+            : root.danger ? Theme.err : Theme.text;
         vertical-alignment: center;
         horizontal-alignment: center;
     }
@@ -49,6 +58,66 @@ export component ToolButton inherits Rectangle {
         enabled: root.enabled;
         mouse-cursor: root.enabled ? pointer : default;
         clicked => { root.clicked(); }
+    }
+}
+
+// Filtro liga/desliga. Só para filtros: nunca como etiqueta decorativa.
+export component Chip inherits Rectangle {
+    in property <string> text;
+    in property <bool> active;
+    callback clicked;
+    height: 24px;
+    min-width: chip-label.preferred-width + 18px;
+    border-radius: Theme.radius;
+    border-width: 1px;
+    border-color: root.active ? Theme.accent : ta.has-hover ? Theme.faint : Theme.border;
+    background: root.active ? Theme.selected : ta.has-hover ? Theme.hover : transparent;
+    animate background, border-color { duration: Theme.fast; }
+    chip-label := Text {
+        text: root.text;
+        font-size: Theme.fs-small;
+        color: root.active ? Theme.text : Theme.muted;
+        vertical-alignment: center;
+        horizontal-alignment: center;
+    }
+    ta := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+}
+
+// Número em destaque com rótulo embaixo, alinhado à esquerda (sem caixa em volta).
+export component Figure inherits VerticalLayout {
+    in property <string> label;
+    in property <string> value;
+    in property <string> note;
+    spacing: 2px;
+    Text { text: root.value; color: Theme.text; font-size: Theme.fs-figure; font-weight: 600; }
+    Text { text: root.label; color: Theme.muted; font-size: Theme.fs-small; }
+    if root.note != "": Text { text: root.note; color: Theme.muted; font-size: Theme.fs-small; }
+}
+
+// Célula de cabeçalho de tabela.
+export component Th inherits Text {
+    color: Theme.muted;
+    font-size: Theme.fs-small;
+    font-weight: 600;
+    vertical-alignment: center;
+    overflow: elide;
+}
+
+// Aviso que pede ação. A faixa colorida à esquerda é reservada para isto.
+export component Callout inherits Rectangle {
+    in property <color> tone: Theme.warn;
+    background: Theme.surface-alt;
+    border-radius: Theme.radius-surface;
+    border-width: 1px;
+    border-color: Theme.border;
+    clip: true;
+    min-height: inner.preferred-height;
+    Rectangle { x: 0; width: 3px; background: root.tone; }
+    inner := VerticalLayout {
+        padding: 12px;
+        padding-left: 16px;
+        spacing: 8px;
+        @children
     }
 }
 
@@ -109,24 +178,30 @@ export component Divider inherits Rectangle {
 }
 
 // Linha de formulário: rótulo + descrição à esquerda, controle à direita.
-export component FormRow inherits HorizontalLayout {
+// A linha fina embaixo separa uma configuração da outra.
+export component FormRow inherits Rectangle {
     in property <string> label;
     in property <string> hint;
-    padding-top: 10px;
-    padding-bottom: 10px;
-    spacing: 24px;
-    VerticalLayout {
-        alignment: center;
-        spacing: 2px;
-        Text { text: root.label; color: Theme.text; font-size: Theme.fs; }
-        if root.hint != "": Text {
-            text: root.hint;
-            color: Theme.muted;
-            font-size: Theme.fs-small;
-            wrap: word-wrap;
+    min-height: row.preferred-height;
+    Rectangle { y: parent.height - 1px; height: 1px; background: Theme.border; }
+    row := HorizontalLayout {
+        padding-top: 10px;
+        padding-bottom: 11px;
+        spacing: 24px;
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            spacing: 2px;
+            Text { text: root.label; color: Theme.text; font-size: Theme.fs; }
+            if root.hint != "": Text {
+                text: root.hint;
+                color: Theme.muted;
+                font-size: Theme.fs-small;
+                wrap: word-wrap;
+            }
         }
+        @children
     }
-    @children
 }
 
 // Interruptor com a cor de destaque do app (o nativo usa a do sistema).

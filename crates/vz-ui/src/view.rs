@@ -1,13 +1,118 @@
 //! Conversão do estado do engine em texto e linhas para a interface.
 //! Sem dependência de Slint além dos tipos gerados, e com testes.
 
-use crate::{LinkRow, PluginRow, Settings};
+use crate::{AccountRow, HostRow, LinkRow, PluginRow, SearchRow, Settings, Totals};
 use std::path::Path;
 use std::time::Duration;
-use vz_engine::vz_core::config::{Config, Connections, DuplicateAction, Theme};
+use vz_engine::vz_core::config::{Config, Connections, DuplicateAction, ExtractWorkers, Theme};
 use vz_engine::vz_core::fmt::{human_duration, human_size, human_speed};
 use vz_engine::vz_core::model::{LinkState, Package, PackageId};
-use vz_engine::{AddResult, Forecast, LinkView};
+use vz_engine::vz_core::db::HostStats;
+use vz_engine::{AccountEntry, AddResult, Forecast, LinkView};
+
+/// Data local curta (dd/mm/aaaa) de um instante Unix.
+fn date_text(unix: i64) -> String {
+    use chrono::TimeZone;
+    chrono::Local
+        .timestamp_opt(unix, 0)
+        .single()
+        .map(|d| d.format("%d/%m/%Y").to_string())
+        .unwrap_or_default()
+}
+
+/// "há 5 min", "há 3 h", "há 2 dias".
+fn ago(secs: i64) -> String {
+    match secs.max(0) {
+        s if s < 90 => "agora".into(),
+        s if s < 3_600 => format!("há {} min", s / 60),
+        s if s < 86_400 => format!("há {} h", s / 3_600),
+        s if s < 2 * 86_400 => "ontem".into(),
+        s => format!("há {} dias", s / 86_400),
+    }
+}
+
+/// Uma linha da tabela de contas. `now` em segundos Unix.
+pub fn account_row(a: &AccountEntry, now: i64) -> AccountRow {
+    const DAY: i64 = 86_400;
+    let mut status = if a.rejected {
+        "Sessão recusada pelo site".to_string()
+    } else if a.expired {
+        let days = (now - a.expires) / DAY;
+        match days {
+            0 => "Expirou hoje".to_string(),
+            1 => "Expirou ontem".to_string(),
+            d => format!("Expirou há {d} dias"),
+        }
+    } else if a.expires != 0 && a.expires - now < 7 * DAY {
+        let days = (a.expires - now) / DAY;
+        if days == 0 { "Ativa, vence hoje".to_string() } else { format!("Ativa, vence em {days} d") }
+    } else {
+        "Ativa".to_string()
+    };
+    if let Some(t) = a.traffic_left.filter(|_| !a.rejected && !a.expired) {
+        status.push_str(&format!(", {} livres", human_size(t)));
+    }
+    AccountRow {
+        domain: a.domain.clone().into(),
+        kind: if a.premium { "Premium" } else { "Comum" }.into(),
+        validity: if a.expires == 0 { "sem data".into() } else { format!("até {}", date_text(a.expires)).into() },
+        status: status.into(),
+        expired: a.expired || a.rejected,
+        checked: if a.checked_at == 0 { "nunca".into() } else { ago(now - a.checked_at).into() },
+        note: a.note.clone().unwrap_or_default().into(),
+    }
+}
+
+pub fn host_row(h: &HostStats) -> HostRow {
+    HostRow {
+        host: h.host.clone().into(),
+        completed: h.completed.to_string().into(),
+        failed: h.failed.to_string().into(),
+        failed_any: h.failed > 0,
+        data: human_size(h.bytes).into(),
+        speed: if h.bps > 0.0 { human_speed(h.bps).into() } else { "—".into() },
+        success: (h.success_percent / 100.0).clamp(0.0, 1.0) as f32,
+        success_text: format!("{:.0}%", h.success_percent).into(),
+    }
+}
+
+/// Estado gravado no índice de busca, em português.
+fn state_label(state: &str) -> &str {
+    match state {
+        "collected" => "No coletor",
+        "queued" => "Na fila",
+        "waiting" => "Aguardando",
+        "downloading" => "Baixando",
+        "paused" => "Pausado",
+        "verifying" => "Verificando",
+        "extracting" => "Extraindo",
+        "finished" => "Concluído",
+        "failed" => "Falhou",
+        "skipped" => "Ignorado",
+        other => other,
+    }
+}
+
+pub fn search_row(id: i64, name: &str, host: &str, state: &str) -> SearchRow {
+    SearchRow {
+        origin: if id < 0 { "Histórico" } else { "Fila" }.into(),
+        name: name.into(),
+        host: host.into(),
+        state: state_label(state).into(),
+    }
+}
+
+/// Totais do topo da tela de estatísticas. `seconds` é o tempo estimado
+/// economizado com várias conexões.
+pub fn totals(day: u64, week: u64, month: u64, dupes: u64, seconds: f64) -> Totals {
+    Totals {
+        today: human_size(day).into(),
+        week: human_size(week).into(),
+        month: human_size(month).into(),
+        dupes: human_size(dupes).into(),
+        saved_time: if seconds < 1.0 { "—".into() } else { human_duration(Duration::from_secs_f64(seconds)).into() },
+    }
+}
 
 pub fn speed_text(bps: f64) -> String {
     human_speed(bps)
@@ -202,6 +307,18 @@ pub fn settings_from(c: &Config) -> Settings {
 }
 
 pub fn settings_from_with_keys(c: &Config, captcha_keys: &[String]) -> Settings {
+    // Alvos do modo automático; com workers fixos, mostra os padrões.
+    let auto = match c.extract_workers {
+        ExtractWorkers::Auto { max_cpu_percent, min_free_ram_mb, max_disk_percent } => {
+            (max_cpu_percent, min_free_ram_mb, max_disk_percent)
+        }
+        ExtractWorkers::Fixed(_) => match Config::default().extract_workers {
+            ExtractWorkers::Auto { max_cpu_percent, min_free_ram_mb, max_disk_percent } => {
+                (max_cpu_percent, min_free_ram_mb, max_disk_percent)
+            }
+            ExtractWorkers::Fixed(_) => (70, 2048, 90),
+        },
+    };
     let connections = match c.connections {
         Connections::Auto => 0,
         Connections::Fixed(n) => match n {
@@ -264,6 +381,9 @@ pub fn settings_from_with_keys(c: &Config, captcha_keys: &[String]) -> Settings 
             vz_engine::vz_core::config::ExtractWorkers::Fixed(n) => n.into(),
             _ => 0,
         },
+        auto_cpu: auto.0.into(),
+        auto_ram_gb: (auto.1 / 1024) as i32,
+        auto_disk: auto.2.into(),
         archive_action: if c.trash_archives_after_extract {
             1
         } else if c.delete_archives_after_extract {
@@ -471,6 +591,9 @@ mod tests {
         assert_eq!(s.max_parallel, 5);
         assert_eq!(s.speed_limit.as_str(), "3,0");
         assert_eq!(parse_limit(&s.speed_limit), Ok(Some(3 * 1024 * 1024)));
+        assert_eq!((s.workers, s.auto_cpu, s.auto_ram_gb, s.auto_disk), (0, 70, 2, 90));
+        let fixed = Config { extract_workers: ExtractWorkers::Fixed(3), ..Config::default() };
+        assert_eq!((settings_from(&fixed).workers, settings_from(&fixed).auto_disk), (3, 90));
     }
 
     #[test]
@@ -542,5 +665,52 @@ mod tests {
             plugins_message(&[], &["velho".into()], &[]).unwrap().0,
             "Plugin removido: velho"
         );
+    }
+
+    #[test]
+    fn account_rows() {
+        let day = 86_400;
+        let now = 1_800_000_000;
+        let e = |expires: i64, premium| AccountEntry {
+            domain: "x.com".into(),
+            premium,
+            expires,
+            expired: expires != 0 && expires < now,
+            checked_at: 0,
+            rejected: false,
+            traffic_left: None,
+            note: None,
+        };
+        assert_eq!(account_row(&e(0, true), now).status, "Ativa");
+        assert_eq!(account_row(&e(0, true), now).kind, "Premium");
+        assert_eq!(account_row(&e(0, false), now).validity, "sem data");
+        assert_eq!(account_row(&e(now + 3 * day + 5, false), now).status, "Ativa, vence em 3 d");
+        assert_eq!(account_row(&e(now - day - 5, false), now).status, "Expirou ontem");
+        assert_eq!(account_row(&e(now - 10 * day, false), now).status, "Expirou há 10 dias");
+        assert!(account_row(&e(now - 10 * day, false), now).expired);
+        assert_eq!(account_row(&e(0, true), now).checked, "nunca");
+        let checked = AccountEntry {
+            checked_at: now - 7_200,
+            traffic_left: Some(3 << 30),
+            note: Some("Pro".into()),
+            ..e(0, true)
+        };
+        let r = account_row(&checked, now);
+        assert_eq!((r.checked.as_str(), r.note.as_str()), ("há 2 h", "Pro"));
+        assert!(r.status.starts_with("Ativa, ") && r.status.ends_with(" livres"), "{}", r.status);
+        let refused = AccountEntry { rejected: true, ..e(0, true) };
+        assert_eq!(account_row(&refused, now).status, "Sessão recusada pelo site");
+        assert!(account_row(&refused, now).expired);
+    }
+
+    #[test]
+    fn search_and_host_rows() {
+        let r = search_row(-4, "a.zip", "h.com", "failed");
+        assert_eq!((r.origin.as_str(), r.state.as_str()), ("Histórico", "Falhou"));
+        assert_eq!(search_row(4, "a", "h", "queued").origin, "Fila");
+        let h = host_row(&HostStats { host: "h".into(), completed: 3, failed: 1, bytes: 0, bps: 0.0, success_percent: 75.0 });
+        assert_eq!((h.success_text.as_str(), h.speed.as_str()), ("75%", "—"));
+        assert!(h.failed_any && (h.success - 0.75).abs() < 1e-6);
+        assert_eq!(totals(0, 0, 0, 0, 0.0).saved_time, "—");
     }
 }

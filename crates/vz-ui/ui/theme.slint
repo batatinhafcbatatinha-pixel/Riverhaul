@@ -17,8 +17,10 @@ export global Theme {
     out property <color> selected: dark ? #1f3233 : #e1eeee;
     out property <color> border: dark ? #2c2e31 : #e0e0dc;
     out property <color> text: dark ? #e6e6e3 : #1c1c1b;
-    out property <color> muted: dark ? #8e8f8b : #6a6b67;
-    out property <color> faint: dark ? #5d5e5b : #a3a49f;
+    // muted passa de 4,5:1 sobre surface e bg; faint (3:1) só em detalhe que não
+    // carrega informação sozinho, como separadores de texto e setas.
+    out property <color> muted: dark ? #9c9d98 : #5f605b;
+    out property <color> faint: dark ? #74756f : #858680;
     out property <color> accent: dark ? #5bb0b2 : #1f7476;
     out property <color> accent-text: dark ? #0f1414 : #ffffff;
     out property <color> track: dark ? #2b2d30 : #e6e6e2;
@@ -26,11 +28,17 @@ export global Theme {
     out property <color> warn: dark ? #d6a75b : #93650f;
     out property <color> err: dark ? #dc7b72 : #ad372d;
 
+    // Dois raios: controles (botões, campos, chips) e superfícies (diálogos, avisos).
     out property <length> radius: 4px;
+    out property <length> radius-surface: 6px;
+    // O véu atrás dos diálogos; o diálogo em si só tem a borda fina.
+    out property <color> scrim: dark ? #0000008c : #1c1c1b59;
     out property <length> row-h: 46px;
     out property <duration> fast: 140ms;
 
     out property <length> fs-small: 11.5px;
     out property <length> fs: 13px;
+    out property <length> fs-section: 14px;
     out property <length> fs-title: 18px;
+    out property <length> fs-figure: 22px;
 }

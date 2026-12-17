@@ -25,11 +25,11 @@ component Header inherits Rectangle {
         padding-left: 16px;
         padding-right: 16px;
         spacing: 16px;
-        Text { text: "Nome"; color: Theme.faint; font-size: Theme.fs-small; vertical-alignment: center; horizontal-stretch: 1; }
-        Text { text: "Estado"; color: Theme.faint; font-size: Theme.fs-small; vertical-alignment: center; width: 190px; }
-        Text { text: "Progresso"; color: Theme.faint; font-size: Theme.fs-small; vertical-alignment: center; width: 200px; }
-        Text { text: "Velocidade"; color: Theme.faint; font-size: Theme.fs-small; vertical-alignment: center; width: 84px; horizontal-alignment: right; }
-        Text { text: "Restante"; color: Theme.faint; font-size: Theme.fs-small; vertical-alignment: center; width: 92px; horizontal-alignment: right; }
+        Text { text: "Nome"; color: Theme.muted; font-size: Theme.fs-small; font-weight: 600; vertical-alignment: center; horizontal-stretch: 1; }
+        Text { text: "Estado"; color: Theme.muted; font-size: Theme.fs-small; font-weight: 600; vertical-alignment: center; width: 190px; }
+        Text { text: "Progresso"; color: Theme.muted; font-size: Theme.fs-small; font-weight: 600; vertical-alignment: center; width: 200px; }
+        Text { text: "Velocidade"; color: Theme.muted; font-size: Theme.fs-small; font-weight: 600; vertical-alignment: center; width: 84px; horizontal-alignment: right; }
+        Text { text: "Restante"; color: Theme.muted; font-size: Theme.fs-small; font-weight: 600; vertical-alignment: center; width: 92px; horizontal-alignment: right; }
     }
     Rectangle { y: parent.height - 1px; height: 1px; background: Theme.border; }
 }
@@ -37,8 +37,12 @@ component Header inherits Rectangle {
 component Row inherits Rectangle {
     in property <LinkRow> item;
     in property <bool> odd;
+    in property <bool> collector;
     callback pressed(bool /* adicionar à seleção */);
     callback double-clicked;
+    // Ação do menu de contexto: start, pause, high, normal, low, password,
+    // copy, open, remove.
+    callback menu(string);
 
     height: Theme.row-h;
     background: root.item.selected ? Theme.selected : ta.has-hover ? Theme.hover : odd ? Theme.surface-alt : Theme.surface;
@@ -124,13 +128,34 @@ component Row inherits Rectangle {
             vertical-alignment: center;
         }
     }
-    ta := TouchArea {
-        pointer-event(e) => {
-            if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
-                root.pressed(e.modifiers.control || e.modifiers.shift);
+    // O menu age na seleção se a linha faz parte dela; senão, só na linha.
+    ContextMenuArea {
+        width: 100%;
+        height: 100%;
+        Menu {
+            MenuItem { title: root.collector ? "Baixar" : "Iniciar"; activated => { root.menu("start"); } }
+            MenuItem { title: "Pausar"; enabled: !root.collector; activated => { root.menu("pause"); } }
+            MenuSeparator { }
+            Menu {
+                title: "Prioridade";
+                MenuItem { title: "Alta"; activated => { root.menu("high"); } }
+                MenuItem { title: "Normal"; activated => { root.menu("normal"); } }
+                MenuItem { title: "Baixa"; activated => { root.menu("low"); } }
             }
+            MenuItem { title: "Senha do pacote…"; activated => { root.menu("password"); } }
+            MenuItem { title: "Copiar link"; activated => { root.menu("copy"); } }
+            MenuItem { title: "Mostrar na pasta"; activated => { root.menu("open"); } }
+            MenuSeparator { }
+            MenuItem { title: "Remover"; activated => { root.menu("remove"); } }
         }
-        double-clicked => { root.double-clicked(); }
+        ta := TouchArea {
+            pointer-event(e) => {
+                if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
+                    root.pressed(e.modifiers.control || e.modifiers.shift);
+                }
+            }
+            double-clicked => { root.double-clicked(); }
+        }
     }
 }
 
@@ -157,6 +182,7 @@ export component DownloadsPage inherits Rectangle {
     callback search-changed(string);
     callback row-pressed(int /* id */, bool);
     callback row-opened(int /* id */);
+    callback row-menu(int /* id */, string /* ação */);
 
     background: Theme.surface;
 
@@ -235,8 +261,10 @@ export component DownloadsPage inherits Rectangle {
             for row[i] in root.rows: Row {
                 item: row;
                 odd: mod(i, 2) == 1;
+                collector: root.collector;
                 pressed(add) => { root.row-pressed(row.id, add); }
                 double-clicked => { root.row-opened(row.id); }
+                menu(action) => { root.row-menu(row.id, action); }
             }
         }
     }

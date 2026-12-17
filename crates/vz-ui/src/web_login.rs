@@ -37,10 +37,17 @@ pub fn wire(ui: &AppWindow, engine: &Engine) {
     });
 }
 fn launch(w: slint::Weak<AppWindow>, engine: Engine, task: Task) {
+    let login = match &task {
+        Task::Login(host, _) => Some(host.clone()),
+        Task::Captcha(..) => None,
+    };
     std::thread::spawn(move || {
         let result = run(&engine, task).map_err(|e| e.to_string());
         let _ = w.upgrade_in_event_loop(move |ui| {
-            ui.set_account_list(engine.accounts().join("\n").into());
+            crate::show_accounts(&ui, &engine);
+            if let (Some(host), Ok(Some(_))) = (&login, &result) {
+                engine.check_accounts(Some(host));
+            }
             match result {
                 Ok(Some(msg)) => toast(&ui, msg, false),
                 Ok(None) => {}

@@ -176,14 +176,21 @@ impl Engine {
             .map_err(std::io::Error::other)?;
         Ok(())
     }
-    pub fn accounts(&self) -> Vec<String> {
+    /// O cofre está aberto nesta sessão (senha mestra ou perfil do Windows).
+    pub fn vault_unlocked(&self) -> bool {
+        self.inner.vault.lock().unwrap().is_some()
+    }
+    /// Contas do cofre sem os segredos, para listar na interface.
+    pub fn account_entries(&self) -> Vec<AccountEntry> {
+        let now = vz_core::db::now();
         self.inner
             .vault
             .lock()
             .unwrap()
             .as_ref()
             .map(|v| {
-                v.data
+                let mut list: Vec<_> = v
+                    .data
                     .accounts
                     .iter()
                     .map(|a| {
@@ -199,7 +206,9 @@ impl Engine {
                             }
                         )
                     })
-                    .collect()
+                    .collect();
+                list.sort_by(|a, b| a.domain.cmp(&b.domain));
+                list
             })
             .unwrap_or_default()
     }

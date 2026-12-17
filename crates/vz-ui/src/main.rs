@@ -23,7 +23,7 @@ use vz_engine::vz_core::config::{
     CaptchaProvider, Connections, DuplicateAction, Theme as ThemeMode,
 };
 use vz_engine::vz_core::events::{Event, NoticeLevel};
-use vz_engine::vz_core::model::{LinkId, LinkState, PackageId};
+use vz_engine::vz_core::model::{LinkId, LinkState, PackageId, Priority};
 use vz_engine::vz_core::order::SortKey;
 use vz_engine::vz_guard::policy;
 use vz_engine::Engine;
@@ -604,6 +604,48 @@ fn wire_callbacks(
         ui.on_pause_selected(move || {
             if let Some(ui) = w.upgrade() {
                 report(&ui, engine.pause(&selected_ids(&st)));
+            }
+        });
+    }
+    // Menu de contexto da lista: age na seleção quando a linha faz parte
+    // dela; senão, seleciona só a linha e age nela.
+    {
+        let w = ui.as_weak();
+        with!(engine, st, rows);
+        ui.on_row_menu(move |id, action| {
+            let Some(ui) = w.upgrade() else { return };
+            let id = i64::from(id);
+            let changed = {
+                let mut s = st.borrow_mut();
+                if s.selected.contains(&id) {
+                    false
+                } else {
+                    s.selected.clear();
+                    s.selected.insert(id);
+                    true
+                }
+            };
+            if changed {
+                refresh(&ui, &engine, &st, &rows);
+            }
+            match action.as_str() {
+                "start" => ui.invoke_start_selected(),
+                "pause" => ui.invoke_pause_selected(),
+                "remove" => ui.invoke_remove_selected(),
+                "password" => ui.invoke_password_selected(),
+                "open" => ui.invoke_row_opened(id as i32),
+                "high" | "normal" | "low" => {
+                    let p = match action.as_str() {
+                        "high" => Priority::High,
+                        "low" => Priority::Low,
+                        _ => Priority::Normal,
+                    };
+                    if report(&ui, engine.set_priority(&selected_ids(&st), p)).is_some() {
+                        refresh(&ui, &engine, &st, &rows);
+                    }
+                }
+                "copy" => copy_links(&ui, &engine, &st),
+                _ => {}
             }
         });
     }
@@ -1270,41 +1312,68 @@ fn watch_clipboard(ui: &AppWindow, engine: &Engine, st: &Rc<RefCell<UiState>>) {
         }
     }
 }
+/// Copia as URLs dos links selecionados, uma por linha.
+fn copy_links(ui: &AppWindow, engine: &Engine, st: &Rc<RefCell<UiState>>) {
+    let ids: HashSet<i64> = st.borrow().selected.clone();
+    let Some(views) = report(ui, engine.snapshot()) else { return };
+    let urls: Vec<&str> = views
+        .iter()
+        .filter(|v| ids.contains(&v.link.id.0))
+        .map(|v| v.link.url.as_str())
+        .collect();
+    let n = urls.len();
+    match arboard::Clipboard::new().and_then(|mut c| c.set_text(urls.join("\n"))) {
+        Ok(()) if n == 1 => toast(ui, "Link copiado", false),
+        Ok(()) => toast(ui, format!("{n} links copiados"), false),
+        Err(e) => toast(ui, format!("Não foi possível copiar: {e}"), true),
+    }
+}
+
+/// Contas e estado do cofre na tela Contas.
+pub(crate) fn show_accounts(ui: &AppWindow, engine: &Engine) {
+    let now = vz_engine::vz_core::db::now();
+    let rows: Vec<_> = engine
+        .account_entries()
+        .iter()
+        .map(|a| view::account_row(a, now))
+        .collect();
+    ui.set_accounts(ModelRc::new(VecModel::from(rows)));
+    ui.set_vault_unlocked(engine.vault_unlocked());
+    ui.set_extract_passwords(engine.extract_password_count() as i32);
+}
+
+/// Estatísticas (sem busca) ou resultados da busca na fila e no histórico.
 fn show_history(ui: &AppWindow, engine: &Engine, q: &str) {
-    let lines = if q.trim().is_empty() {
-        engine.statistics().and_then(|rows| {
-            let [day,week,month]=engine.totals()?.map(|n|n as f64/1048576.);
-            let saved=engine.savings()? as f64/1048576.;
-            let seconds=engine.seconds_saved()?;let heading=format!("Hoje {day:.1} MiB     •     Últimos 7 dias {week:.1} MiB     •     Mês {month:.1} MiB\nDuplicados removidos ou substituídos por hardlink {saved:.1} MiB • Economia estimada por segmentação {seconds:.0} s\n");
-            Ok(std::iter::once(heading).chain(rows.into_iter()
-                .map(|row| {
-                    let bar="▰".repeat((row.success_percent/10.).round() as usize);
-                    format!(
-                        "{}    ·    {} concluídos    ·    {} falhas    ·    {:.2} MiB    ·    {:.2} MiB/s    ·    {:.0}% {bar}",
-                        row.host,row.completed,row.failed,row.bytes as f64 / 1048576.,
-                        row.bps / 1048576.,row.success_percent
-                    )
-                })
-                ).collect::<Vec<_>>())
-        })
+    let mut message = String::new();
+    if q.trim().is_empty() {
+        match (|| {
+            let [day, week, month] = engine.totals()?;
+            Ok::<_, vz_engine::Error>((
+                view::totals(day, week, month, engine.savings()?, engine.seconds_saved()?),
+                engine.statistics()?,
+            ))
+        })() {
+            Ok((totals, hosts)) => {
+                ui.set_totals(totals);
+                let rows: Vec<_> = hosts.iter().map(view::host_row).collect();
+                ui.set_host_stats(ModelRc::new(VecModel::from(rows)));
+            }
+            Err(e) => message = e.to_string(),
+        }
+        ui.set_search_results(ModelRc::default());
     } else {
-        engine.search(q).map(|rows| {
-            rows.into_iter()
-                .map(|(id, name, host, state)| {
-                    format!(
-                        "{}    ·    {name}    ·    {host}    ·    {state}",
-                        if id < 0 { "Histórico" } else { "Fila" }
-                    )
-                })
-                .collect::<Vec<_>>()
-        })
-    };
-    let result = match lines {
-        Ok(v) if v.is_empty() => "Nenhum registro encontrado.".into(),
-        Ok(v) => v.join("\n"),
-        Err(e) => e.to_string(),
-    };
-    ui.set_history_text(result.into());
+        match engine.search(q) {
+            Ok(rows) => {
+                let rows: Vec<_> = rows
+                    .iter()
+                    .map(|(id, name, host, state)| view::search_row(*id, name, host, state))
+                    .collect();
+                ui.set_search_results(ModelRc::new(VecModel::from(rows)));
+            }
+            Err(e) => message = e.to_string(),
+        }
+    }
+    ui.set_history_message(message.into());
 }
 
 fn first_captcha(engine: &Engine) -> Option<vz_engine::vz_core::model::Link> {

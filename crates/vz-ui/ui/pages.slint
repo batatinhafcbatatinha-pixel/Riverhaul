@@ -1,0 +1,365 @@
+import { LineEdit, CheckBox, ScrollView, ListView } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { ToolButton, Chip, Figure, Th, Callout, Bar } from "widgets.slint";
+
+export struct AccountRow {
+    domain: string,
+    // "Premium", "Comum"
+    kind: string,
+    // "até 12/03/2027", "sem data"
+    validity: string,
+    // situação já em texto: "Ativa", "Expirada há 3 dias"…
+    status: string,
+    expired: bool,
+    // última consulta ao site: "há 2 h", "nunca"
+    checked: string,
+    // observação do site ou erro da consulta
+    note: string,
+}
+
+export struct HostRow {
+    host: string,
+    completed: string,
+    failed: string,
+    failed-any: bool,
+    data: string,
+    speed: string,
+    success: float,
+    success-text: string,
+}
+
+export struct SearchRow {
+    // "Fila" ou "Histórico"
+    origin: string,
+    name: string,
+    host: string,
+    state: string,
+}
+
+export struct Totals {
+    today: string,
+    week: string,
+    month: string,
+    dupes: string,
+    saved-time: string,
+}
+
+component PageTitle inherits Text {
+    color: Theme.text;
+    font-size: Theme.fs-title;
+    font-weight: 600;
+}
+
+component SectionTitle inherits Text {
+    color: Theme.text;
+    font-size: Theme.fs-section;
+    font-weight: 600;
+}
+
+component Hint inherits Text {
+    color: Theme.muted;
+    font-size: Theme.fs-small;
+    wrap: word-wrap;
+}
+
+component HeaderLine inherits Rectangle {
+    height: 1px;
+    background: Theme.border;
+}
+
+export component AccountsPage inherits Rectangle {
+    in property <[AccountRow]> accounts;
+    in property <bool> unlocked;
+    in property <int> extract-passwords;
+    in property <bool> web-login;
+    in property <int> captchas;
+    in property <string> captcha-host;
+    callback unlock(string);
+    callback save-account(string, string, bool, string);
+    callback login(string, bool);
+    callback captcha-open();
+    callback captcha-continue(string);
+    callback check(string);
+
+    background: Theme.surface;
+
+    ScrollView {
+        VerticalLayout {
+            padding: 28px;
+            padding-top: 20px;
+            spacing: 16px;
+            alignment: start;
+            max-width: 820px;
+
+            PageTitle { text: "Contas"; }
+
+            if root.captchas > 0: Callout {
+                Text {
+                    text: (root.captchas == 1 ? "1 link espera captcha" : root.captchas + " links esperam captcha")
+                        + " em " + root.captcha-host + ". Resolva no site e cole aqui o link HTTPS do arquivo, ou tente de novo.";
+                    color: Theme.text;
+                    font-size: Theme.fs;
+                    wrap: word-wrap;
+                }
+                HorizontalLayout {
+                    spacing: 8px;
+                    ToolButton { outline: true; text: "Abrir " + root.captcha-host; clicked => { root.captcha-open(); } }
+                    direct := LineEdit { placeholder-text: "https://…"; }
+                    ToolButton {
+                        outline: true;
+                        text: direct.text == "" ? "Tentar de novo" : "Continuar";
+                        clicked => { root.captcha-continue(direct.text); direct.text = ""; }
+                    }
+                }
+            }
+
+            // Cofre
+            VerticalLayout {
+                spacing: 6px;
+                HorizontalLayout {
+                    spacing: 10px;
+                    SectionTitle { text: "Cofre"; vertical-alignment: center; }
+                    Text {
+                        text: root.unlocked ? "aberto nesta sessão" : "fechado";
+                        color: root.unlocked ? Theme.ok : Theme.muted;
+                        font-size: Theme.fs-small;
+                        vertical-alignment: center;
+                    }
+                    Rectangle { horizontal-stretch: 1; }
+                }
+                if !root.unlocked: VerticalLayout {
+                    spacing: 8px;
+                    Hint { text: "Contas, cookies e senhas de extração ficam cifrados em vault.bin. No Windows, deixe a senha em branco para usar o seu perfil de usuário; com senha mestra, não há como recuperá-la."; }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        master := LineEdit {
+                            max-width: 320px;
+                            placeholder-text: "Senha mestra (opcional)";
+                            input-type: InputType.password;
+                            accepted => { root.unlock(master.text); master.text = ""; }
+                        }
+                        ToolButton { primary: true; text: "Abrir cofre"; clicked => { root.unlock(master.text); master.text = ""; } }
+                        Rectangle { horizontal-stretch: 1; }
+                    }
+                }
+            }
+
+            // Contas salvas
+            VerticalLayout {
+                spacing: 0px;
+                HorizontalLayout {
+                    SectionTitle { text: "Contas salvas"; vertical-alignment: center; }
+                    Rectangle { horizontal-stretch: 1; }
+                    ToolButton { text: "Conferir nos sites"; enabled: root.unlocked && root.accounts.length > 0; clicked => { root.check(""); } }
+                }
+                Hint { text: "Premium, validade e tráfego vêm do próprio site quando o plugin sabe consultar; senão, valem os dados digitados."; }
+                Rectangle { height: 8px; }
+                HorizontalLayout {
+                    height: 26px;
+                    spacing: 16px;
+                    Th { text: "Domínio"; horizontal-stretch: 1; }
+                    Th { text: "Tipo"; width: 90px; }
+                    Th { text: "Validade"; width: 130px; }
+                    Th { text: "Situação"; width: 200px; }
+                    Th { text: "Conferida"; width: 80px; }
+                }
+                HeaderLine { }
+                if root.accounts.length == 0: Hint {
+                    height: 40px;
+                    vertical-alignment: center;
+                    text: root.unlocked ? "Nenhuma conta. Entre pelo site ou cole os cookies abaixo." : "Abra o cofre para ver as contas.";
+                }
+                for a in root.accounts: Rectangle {
+                    height: a.note == "" ? 34px : 48px;
+                    background: ta.has-hover ? Theme.hover : transparent;
+                    HorizontalLayout {
+                        spacing: 16px;
+                        Text { text: a.domain; color: Theme.text; font-size: Theme.fs; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+                        Text { text: a.kind; color: Theme.muted; font-size: Theme.fs-small; vertical-alignment: center; width: 90px; }
+                        Text { text: a.validity; color: Theme.muted; font-size: Theme.fs-small; vertical-alignment: center; width: 130px; }
+                        VerticalLayout {
+                            width: 200px;
+                            alignment: center;
+                            Text { text: a.status; color: a.expired ? Theme.err : Theme.text; font-size: Theme.fs-small; overflow: elide; }
+                            if a.note != "": Text { text: a.note; color: Theme.muted; font-size: Theme.fs-small; overflow: elide; }
+                        }
+                        Text { text: a.checked; color: Theme.muted; font-size: Theme.fs-small; vertical-alignment: center; width: 80px; }
+                    }
+                    Rectangle { y: parent.height - 1px; height: 1px; background: Theme.border; }
+                    // Clicar numa conta preenche o formulário para trocar ou remover.
+                    ta := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { domain.text = a.domain; premium.checked = a.kind == "Premium"; }
+                    }
+                }
+            }
+
+            // Formulário
+            VerticalLayout {
+                spacing: 8px;
+                SectionTitle { text: "Adicionar ou trocar conta"; }
+                Hint { text: root.web-login
+                    ? "Entrar abre o site numa janela própria; faça o login e feche. Também dá para colar os cookies da sessão (nome=valor; outro=valor)."
+                    : "Cole os cookies da sessão no formato nome=valor; outro=valor."; }
+                HorizontalLayout {
+                    spacing: 8px;
+                    domain := LineEdit { horizontal-stretch: 2; placeholder-text: "Domínio, como 1fichier.com"; enabled: root.unlocked; }
+                    validity := LineEdit { horizontal-stretch: 1; placeholder-text: "Validade AAAA-MM-DD"; enabled: root.unlocked; }
+                }
+                secret := LineEdit { placeholder-text: "Cookies da sessão"; input-type: InputType.password; enabled: root.unlocked; }
+                HorizontalLayout {
+                    spacing: 8px;
+                    premium := CheckBox { text: "Conta premium"; enabled: root.unlocked; }
+                    Rectangle { horizontal-stretch: 1; }
+                    ToolButton { danger: true; text: "Remover conta"; enabled: root.unlocked && domain.text != ""; clicked => { root.save-account(domain.text, "", false, ""); } }
+                    if root.web-login: ToolButton { outline: true; text: "Entrar pelo site…"; enabled: root.unlocked && domain.text != ""; clicked => { root.login(domain.text, premium.checked); } }
+                    ToolButton {
+                        outline: true;
+                        text: "Salvar cookies";
+                        enabled: root.unlocked && domain.text != "" && secret.text != "";
+                        clicked => { root.save-account(domain.text, secret.text, premium.checked, validity.text); secret.text = ""; }
+                    }
+                }
+            }
+
+            // Senhas de extração
+            VerticalLayout {
+                spacing: 8px;
+                HorizontalLayout {
+                    spacing: 10px;
+                    SectionTitle { text: "Senhas de extração"; vertical-alignment: center; }
+                    Text {
+                        text: root.extract-passwords == 0 ? "nenhuma" : root.extract-passwords == 1 ? "1 guardada" : root.extract-passwords + " guardadas";
+                        color: Theme.muted;
+                        font-size: Theme.fs-small;
+                        vertical-alignment: center;
+                    }
+                    Rectangle { horizontal-stretch: 1; }
+                }
+                Hint { text: "Testadas em ordem quando um compactado pede senha e o pacote não tem a dele."; }
+                HorizontalLayout {
+                    spacing: 8px;
+                    pw := LineEdit { max-width: 320px; placeholder-text: "Senha"; input-type: InputType.password; enabled: root.unlocked; }
+                    ToolButton { outline: true; text: "Guardar"; enabled: root.unlocked && pw.text != ""; clicked => { root.save-account("", pw.text, false, ""); pw.text = ""; } }
+                    Rectangle { horizontal-stretch: 1; }
+                }
+            }
+            @children
+        }
+    }
+}
+
+export component StatsPage inherits Rectangle {
+    in property <Totals> totals;
+    in property <[HostRow]> hosts;
+    in property <[SearchRow]> results;
+    in property <string> message;
+    callback search(string);
+
+    property <int> filter: -1;
+    background: Theme.surface;
+
+    function run(q: string) { root.search(q); }
+
+    VerticalLayout {
+        padding: 28px;
+        padding-top: 20px;
+        spacing: 16px;
+
+        PageTitle { text: "Estatísticas"; }
+
+        HorizontalLayout {
+            spacing: 40px;
+            alignment: start;
+            Figure { value: root.totals.today; label: "hoje"; }
+            Figure { value: root.totals.week; label: "últimos 7 dias"; }
+            Figure { value: root.totals.month; label: "este mês"; }
+            Figure { value: root.totals.dupes; label: "poupados com duplicados"; }
+            Figure { value: root.totals.saved-time; label: "ganhos com várias conexões"; }
+        }
+
+        HorizontalLayout {
+            spacing: 8px;
+            query := LineEdit {
+                max-width: 360px;
+                placeholder-text: "Buscar na fila e no histórico";
+                edited(t) => { root.filter = -1; root.run(t); }
+            }
+            Chip { text: "Falhou"; active: root.filter == 0; clicked => { root.filter = root.filter == 0 ? -1 : 0; query.text = root.filter == 0 ? "falhou" : ""; root.run(query.text); } }
+            Chip { text: "Hoje"; active: root.filter == 1; clicked => { root.filter = root.filter == 1 ? -1 : 1; query.text = root.filter == 1 ? "hoje" : ""; root.run(query.text); } }
+            Chip { text: "> 1 GB"; active: root.filter == 2; clicked => { root.filter = root.filter == 2 ? -1 : 2; query.text = root.filter == 2 ? "> 1 GB" : ""; root.run(query.text); } }
+            Rectangle { horizontal-stretch: 1; }
+        }
+
+        // Sem busca: tabela por host. Com busca: resultados.
+        if query.text == "": VerticalLayout {
+            vertical-stretch: 1;
+            spacing: 0px;
+            HorizontalLayout {
+                height: 26px;
+                spacing: 16px;
+                Th { text: "Host"; horizontal-stretch: 1; }
+                Th { text: "Concluídos"; width: 80px; horizontal-alignment: right; }
+                Th { text: "Falhas"; width: 60px; horizontal-alignment: right; }
+                Th { text: "Sucesso"; width: 130px; }
+                Th { text: "Baixado"; width: 90px; horizontal-alignment: right; }
+                Th { text: "Média"; width: 90px; horizontal-alignment: right; }
+            }
+            HeaderLine { }
+            if root.hosts.length == 0: Hint { height: 40px; vertical-alignment: center; text: root.message != "" ? root.message : "Ainda não há downloads concluídos."; }
+            if root.hosts.length > 0: ListView {
+                vertical-stretch: 1;
+                for h in root.hosts: Rectangle {
+                    height: 32px;
+                    HorizontalLayout {
+                        spacing: 16px;
+                        Text { text: h.host; color: Theme.text; font-size: Theme.fs; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+                        Text { text: h.completed; color: Theme.text; font-size: Theme.fs-small; vertical-alignment: center; width: 80px; horizontal-alignment: right; }
+                        Text { text: h.failed; color: h.failed-any ? Theme.err : Theme.muted; font-size: Theme.fs-small; vertical-alignment: center; width: 60px; horizontal-alignment: right; }
+                        HorizontalLayout {
+                            width: 130px;
+                            spacing: 8px;
+                            VerticalLayout {
+                                alignment: center;
+                                horizontal-stretch: 1;
+                                Bar { value: h.success; fill: h.success < 0.8 ? Theme.warn : Theme.ok; }
+                            }
+                            Text { text: h.success-text; color: Theme.muted; font-size: Theme.fs-small; vertical-alignment: center; width: 34px; horizontal-alignment: right; }
+                        }
+                        Text { text: h.data; color: Theme.text; font-size: Theme.fs-small; vertical-alignment: center; width: 90px; horizontal-alignment: right; }
+                        Text { text: h.speed; color: Theme.muted; font-size: Theme.fs-small; vertical-alignment: center; width: 90px; horizontal-alignment: right; }
+                    }
+                    Rectangle { y: parent.height - 1px; height: 1px; background: Theme.border; }
+                }
+            }
+        }
+        if query.text != "": VerticalLayout {
+            vertical-stretch: 1;
+            spacing: 0px;
+            HorizontalLayout {
+                height: 26px;
+                spacing: 16px;
+                Th { text: "Nome"; horizontal-stretch: 1; }
+                Th { text: "Host"; width: 160px; }
+                Th { text: "Estado"; width: 110px; }
+                Th { text: "Onde"; width: 70px; }
+            }
+            HeaderLine { }
+            if root.results.length == 0: Hint { height: 40px; vertical-alignment: center; text: root.message != "" ? root.message : "Nada encontrado para \"" + query.text + "\"."; }
+            if root.results.length > 0: ListView {
+                vertical-stretch: 1;
+                for r in root.results: Rectangle {
+                    height: 32px;
+                    HorizontalLayout {
+                        spacing: 16px;
+                        Text { text: r.name; color: Theme.text; font-size: Theme.fs; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+                        Text { text: r.host; color: Theme.muted; font-size: Theme.fs-small; vertical-alignment: center; width: 160px; overflow: elide; }
+                        Text { text: r.state; color: Theme.text; font-size: Theme.fs-small; vertical-alignment: center; width: 110px; overflow: elide; }
+                        Text { text: r.origin; color: Theme.muted; font-size: Theme.fs-small; vertical-alignment: center; width: 70px; }
+                    }
+                    Rectangle { y: parent.height - 1px; height: 1px; background: Theme.border; }
+                }
+            }
+        }
+    }
+}

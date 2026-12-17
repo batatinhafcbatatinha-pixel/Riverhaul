@@ -1,10 +1,11 @@
-import { TextEdit, LineEdit, CheckBox, Button, Palette, ComboBox, SpinBox } from "std-widgets.slint";
+import { TextEdit, LineEdit, CheckBox, Palette, ComboBox, SpinBox } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { NavItem, Stat, ToolButton, Divider } from "widgets.slint";
+import { AccountsPage, StatsPage, AccountRow, HostRow, SearchRow, Totals } from "pages.slint";
 import { DownloadsPage, LinkRow } from "downloads.slint";
 import { SettingsPage, Settings, PluginRow } from "settings.slint";
 
-export { Theme, LinkRow, Settings, PluginRow }
+export { Theme, LinkRow, Settings, PluginRow, AccountRow, HostRow, SearchRow, Totals }
 
 // Diálogo para colar links.
 component AddDialog inherits Rectangle {
@@ -24,7 +25,7 @@ component AddDialog inherits Rectangle {
     callback text-changed(string);
     callback import-links();
 
-    background: #00000066;
+    background: Theme.scrim;
     init => { te.focus(); }
     TouchArea { } // bloqueia cliques no fundo
 
@@ -32,11 +33,9 @@ component AddDialog inherits Rectangle {
         width: 600px;
         height: root.custom-video ? 490px : 380px;
         background: Theme.surface;
-        border-radius: 6px;
+        border-radius: Theme.radius-surface;
         border-width: 1px;
         border-color: Theme.border;
-        drop-shadow-blur: 24px;
-        drop-shadow-color: #00000040;
 
         VerticalLayout {
             padding: 20px;
@@ -71,7 +70,7 @@ component AddDialog inherits Rectangle {
             HorizontalLayout {
                 spacing:12px;
                 ComboBox {model:["Extração padrão","Extrair ao concluir","Não extrair"];current-index <=> root.extract-mode;}
-                Button {text:"Importar…"; clicked=>{root.import-links();}}
+                ToolButton { outline: true; text: "Importar…"; clicked => { root.import-links(); } }
                 CheckBox {text:"Vídeo"; checked <=> root.custom-video;}
                 CheckBox { text: "Iniciar já"; checked <=> root.start-now; }
             }
@@ -92,7 +91,7 @@ component AddDialog inherits Rectangle {
                 }
                 HorizontalLayout {
                     spacing: 8px;
-                    Button { text: root.probing ? "Consultando…" : "Listar faixas"; enabled: !root.probing; clicked => { root.probe(); } }
+                    ToolButton { outline: true; text: root.probing ? "Consultando…" : "Listar faixas"; enabled: !root.probing; clicked => { root.probe(); } }
                     ComboBox {
                         horizontal-stretch: 1;
                         enabled: root.tracks.length > 1;
@@ -126,18 +125,16 @@ component SpaceDialog inherits Rectangle {
     callback force();
     callback close();
 
-    background: #00000066;
+    background: Theme.scrim;
     TouchArea { } // bloqueia cliques no fundo
 
     Rectangle {
         width: 600px;
         height: box.preferred-height;
         background: Theme.surface;
-        border-radius: 6px;
+        border-radius: Theme.radius-surface;
         border-width: 1px;
         border-color: Theme.border;
-        drop-shadow-blur: 24px;
-        drop-shadow-color: #00000040;
 
         box := VerticalLayout {
             padding: 20px;
@@ -171,7 +168,7 @@ component PasswordDialog inherits Rectangle {
     callback save();
     callback close();
 
-    background: #00000066;
+    background: Theme.scrim;
     init => { field.focus(); }
     TouchArea { } // bloqueia cliques no fundo
 
@@ -179,11 +176,9 @@ component PasswordDialog inherits Rectangle {
         width: 520px;
         height: box.preferred-height;
         background: Theme.surface;
-        border-radius: 6px;
+        border-radius: Theme.radius-surface;
         border-width: 1px;
         border-color: Theme.border;
-        drop-shadow-blur: 24px;
-        drop-shadow-color: #00000040;
 
         box := VerticalLayout {
             padding: 20px;
@@ -255,7 +250,10 @@ export component AppWindow inherits Window {
     in property <[string]> sort-options;
     in-out property <int> sort-index;
     in-out property <string> search;
-    in property <string> history-text;
+    in property <Totals> totals;
+    in property <[HostRow]> host-stats;
+    in property <[SearchRow]> search-results;
+    in property <string> history-message;
     callback history-search(string);
     in property <string> account-list;
     in property <image> pairing-code;
@@ -337,6 +335,7 @@ export component AppWindow inherits Window {
     callback search-changed(string);
     callback row-pressed(int, bool);
     callback row-opened(int);
+    callback row-menu(int, string);
     callback select-all();
     callback page-changed();
     callback pick-folder();
@@ -444,69 +443,29 @@ export component AppWindow inherits Window {
                     search-changed(t) => { root.search-changed(t); }
                     row-pressed(id, add) => { root.row-pressed(id, add); keys.focus(); }
                     row-opened(id) => { root.row-opened(id); }
+                    row-menu(id, action) => { root.row-menu(id, action); keys.focus(); }
                 }
-                if root.page == 4: VerticalLayout {
-                    padding: 20px;
-                    spacing: 12px;
+                if root.page == 4: AccountsPage {
                     vertical-stretch: 1;
                     Text { text: "Contas e cofre"; color: Theme.text; font-size: 18px; }
                     if root.captchas>0: VerticalLayout {
                         spacing:6px;
                         Text {text:root.captchas+" captcha(s) pendente(s). Resolva no site de "+root.captcha-host+" e cole o link direto."; color:Theme.warn; wrap:word-wrap;}
                         HorizontalLayout {
-                            spacing:6px;
-                            Button {text:"Abrir site";clicked=>{root.captcha-open();}}
-                            direct := LineEdit {placeholder-text:"https://…"; }
-                            Button {text:direct.text==""?"Tentar novamente":"Continuar";clicked=>{root.captcha-continue(direct.text);direct.text="";}}
+                            spacing: 16px;
+                            alignment: start;
+                            ToolButton { outline: true; text: "Parear celular"; clicked => { root.pair-mobile(); } }
+                            Image { width: 180px; height: 180px; source: root.pairing-code; image-rendering: pixelated; }
                         }
                     }
-                    Text { text: "Desbloqueie antes de salvar. No Windows, deixe a senha mestra vazia para usar o perfil atual."; wrap: word-wrap; color: Theme.muted; }
-                    HorizontalLayout {
-                        spacing:8px;
-                        master := LineEdit { placeholder-text:"Senha mestra"; input-type:InputType.password; }
-                        Button { text:"Desbloquear"; clicked => {root.unlock-vault(master.text); master.text="";} }
-                    }
-                    Divider {}
-                    HorizontalLayout {
-                        spacing:8px;
-                        domain := LineEdit { placeholder-text:"Domínio, por exemplo 1fichier.com"; }
-                        validity := LineEdit { placeholder-text:"Validade opcional (AAAA-MM-DD)"; }
-                    }
-                    secret := LineEdit { placeholder-text:"Cookies da sua sessão ou senha de extração"; input-type:InputType.password; }
-                    HorizontalLayout {
-                        spacing:8px;
-                        premium := CheckBox { text:"Premium"; }
-                        if root.web-login: Button {text:"Entrar"; enabled:domain.text!=""; clicked=>{root.account-login(domain.text,premium.checked);}}
-                        Button {text:"Salvar conta"; enabled: domain.text != "" && secret.text != ""; clicked => {root.save-account(domain.text,secret.text,premium.checked,validity.text); secret.text="";}}
-                        Button {text:"Remover conta"; enabled:domain.text != ""; clicked => {root.save-account(domain.text,"",false,"");}}
-                        Button {text:"Salvar senha de extração"; enabled:secret.text != ""; clicked => {root.save-account("",secret.text,false,""); secret.text="";}}
-                    }
-                    TextEdit { read-only:true; text:root.account-list; vertical-stretch:1; }
-                    if root.mobile-enabled: HorizontalLayout {
-                        spacing:12px;
-                        Button { text:"Parear celular"; clicked => {root.pair-mobile();} }
-                        Image { width:180px; height:180px; source:root.pairing-code; image-rendering:pixelated; }
-                        Text { text:"Leia o QR em até 2 minutos. O código vale uma vez."; color:Theme.muted; wrap:word-wrap; }
-                    }
                 }
-                if root.page == 3: VerticalLayout {
-                    padding: 18px;
-                    spacing: 12px;
+                if root.page == 3: StatsPage {
                     vertical-stretch: 1;
-                    Text { text: "Estatísticas por host e histórico"; color: Theme.text; font-size: 18px; }
-                    HorizontalLayout {
-                        spacing: 8px;
-                        query := LineEdit { placeholder-text: "Buscar na fila e no histórico"; edited(t) => { root.history-search(t); } }
-                        Button { text: "Atualizar"; clicked => { root.history-search(query.text); } }
-                    }
-                    HorizontalLayout {
-                        spacing:8px;
-                        Button { text:"Falhou"; clicked => {query.text="falhou"; root.history-search(query.text);} }
-                        Button { text:"Hoje"; clicked => {query.text="hoje"; root.history-search(query.text);} }
-                        Button { text:"> 1 GB"; clicked => {query.text="> 1 GB"; root.history-search(query.text);} }
-                        Button { text:"Estatísticas"; clicked => {query.text=""; root.history-search("");} }
-                    }
-                    TextEdit { read-only: true; text: root.history-text; vertical-stretch: 1; }
+                    totals: root.totals;
+                    hosts: root.host-stats;
+                    results: root.search-results;
+                    message: root.history-message;
+                    search(q) => { root.history-search(q); }
                 }
                 if root.page == 1 || root.page == 5: SettingsPage {
                     plugins-only: root.page == 5;

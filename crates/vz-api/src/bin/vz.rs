@@ -17,7 +17,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         "search" => client
             .get(format!("{base}/search"))
             .query(&[("q", args.collect::<Vec<_>>().join(" "))]),
-        "pause" | "start" => client.post(format!(
+        "pause" | "start" | "now" => client.post(format!(
             "{base}/downloads/{}/{command}",
             args.next().ok_or("falta ID")?.parse::<i64>()?
         )),
@@ -28,7 +28,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             .post(format!("{base}/links"))
             .json(&serde_json::json!({"urls":args.collect::<Vec<_>>()})),
         _ => {
-            println!("vz downloads | stats | plugins | search TEXTO | pause ID | start ID | order ORDEM | add URL...");
+            println!("vz downloads | stats | plugins | search TEXTO | pause ID | start ID | now ID | order ORDEM | add URL...");
             return Ok(());
         }
     };

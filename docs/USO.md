@@ -57,6 +57,7 @@ Ligue **API local** e reinicie o programa. O padrão é `127.0.0.1:9765`. A CLI 
 .\target\debug\vz.exe search README
 .\target\debug\vz.exe start 1
 .\target\debug\vz.exe pause 1
+.\target\debug\vz.exe now 1
 .\target\debug\vz.exe order remaining_asc
 .\target\debug\vz.exe stats
 ```

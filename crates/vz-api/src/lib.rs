@@ -92,6 +92,8 @@ async fn control(State(e): State<Engine>, Path((id, action)): Path<(i64, String)
     match action.as_str() {
         "pause" => e.pause(&[id]),
         "start" => e.start(&[id]),
+        // Fura a fila: começa mesmo com as vagas cheias (limite do site vale).
+        "now" => e.start_now(&[id]).map(|_| ()),
         _ => return Err(StatusCode::NOT_FOUND),
     }
     .map_err(err)?;

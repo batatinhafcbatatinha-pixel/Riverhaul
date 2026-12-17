@@ -14,6 +14,8 @@ A tela **Plugins** mostra o catálogo, a origem e a versão de cada plugin. Pesq
 
 O catálogo inicial contém 31 módulos JavaScript e 19 configurações nativas em `crates/vz-plugins/src/templates.json`. A escolha das configurações usa famílias de URLs compatíveis. A lista não representa uma classificação de popularidade. Os modelos de repositório tratam arquivos públicos individuais.
 
+O botão direito numa linha abre o menu do link: iniciar, **Baixar agora**, pausar, prioridade, juntar, senha, copiar link, mostrar na pasta e remover. Ele age na seleção quando a linha faz parte dela; senão, só na linha. **Baixar agora** sobe a prioridade e começa na hora mesmo com todas as vagas ocupadas, mas respeita o limite de downloads simultâneos do site; se o site estiver no máximo, o link fica no topo da fila. **Juntar a seleção neste pacote** move os links selecionados para o pacote da linha clicada.
+
 ## Limite de velocidade
 
 O limite global vale na hora para todos os downloads, inclusive os do yt-dlp. Em **Configurações → Downloads** dá para definir outro limite numa faixa de horário, como sem limite das 0h às 7h. A faixa usa a hora local, pode passar da meia-noite e é conferida a cada 30 segundos. A barra lateral mostra o limite em vigor.

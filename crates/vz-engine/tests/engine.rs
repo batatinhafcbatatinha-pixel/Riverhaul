@@ -195,6 +195,32 @@ async fn collected_waits_for_start() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn start_now_skips_the_queue() {
+    let base = server().await;
+    let dir = tempfile::tempdir().unwrap();
+    let e = engine(dir.path(), |c| {
+        c.max_parallel = 1;
+        c.sort = SortKey::Name;
+        c.speed_limit = Some(256 * 1024);
+    });
+    let urls: Vec<String> = ["a", "b"]
+        .iter()
+        .map(|n| format!("{base}/2000000/{n}.bin"))
+        .collect();
+    let r = e.add_links(&urls, Some("pacote"), true).unwrap();
+    let ids = &r.packages[0].1;
+    wait_until("a começa", || state(&e, ids[0]) == LinkState::Downloading).await;
+    assert_eq!(state(&e, ids[1]), LinkState::Queued);
+
+    assert_eq!(e.start_now(&[ids[1]]).unwrap(), 1);
+    assert_eq!(state(&e, ids[1]), LinkState::Downloading);
+    assert_eq!(state(&e, ids[0]), LinkState::Downloading);
+    // Chamar de novo não abre uma segunda transferência do mesmo link.
+    assert_eq!(e.start_now(&[ids[1]]).unwrap(), 0);
+    e.pause_all().unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn package_folder_follows_template() {
     let dir = tempfile::tempdir().unwrap();
     let e = engine(dir.path(), |c| c.package_dir = "{host}/{pacote}".into());

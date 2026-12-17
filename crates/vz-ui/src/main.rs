@@ -634,6 +634,26 @@ fn wire_callbacks(
         ui.on_row_menu(move |id, action| {
             let Some(ui) = w.upgrade() else { return };
             let id = i64::from(id);
+            // Juntar: a seleção vai para o pacote da linha clicada, então a
+            // seleção não pode ser trocada pela linha.
+            if action == "merge" {
+                let mut ids = selected_ids(&st);
+                if ids.is_empty() {
+                    return;
+                }
+                let Some(target) = report(&ui, engine.link(LinkId(id))) else { return };
+                ids.retain(|l| l.0 != id);
+                if ids.is_empty() {
+                    toast(&ui, "Selecione os links que vão para este pacote e clique com o botão direito num link dele.", false);
+                    return;
+                }
+                if report(&ui, engine.merge_into(&ids, target.package)).is_some() {
+                    let n = ids.len();
+                    toast(&ui, if n == 1 { "1 link juntado ao pacote".to_string() } else { format!("{n} links juntados ao pacote") }, false);
+                    refresh(&ui, &engine, &st, &rows);
+                }
+                return;
+            }
             let changed = {
                 let mut s = st.borrow_mut();
                 if s.selected.contains(&id) {
@@ -649,6 +669,14 @@ fn wire_callbacks(
             }
             match action.as_str() {
                 "start" => ui.invoke_start_selected(),
+                "now" => {
+                    if let Some(n) = report(&ui, engine.start_now(&selected_ids(&st))) {
+                        if n == 0 {
+                            toast(&ui, "No topo da fila: o site já está no limite de downloads simultâneos.", false);
+                        }
+                        refresh(&ui, &engine, &st, &rows);
+                    }
+                }
                 "pause" => ui.invoke_pause_selected(),
                 "remove" => ui.invoke_remove_selected(),
                 "password" => ui.invoke_password_selected(),

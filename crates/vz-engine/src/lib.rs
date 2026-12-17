@@ -994,6 +994,37 @@ impl Engine {
         Ok(())
     }
 
+    /// "Baixar agora": prioridade alta e início imediato, mesmo com todas
+    /// as vagas de download ocupadas. O limite por host continua valendo: se
+    /// o site já está no máximo, o link fica no topo da fila. Devolve quantos
+    /// começaram agora.
+    pub fn start_now(&self, ids: &[LinkId]) -> Result<usize> {
+        self.set_priority(ids, Priority::High)?;
+        self.start(ids)?;
+        let resolver = self.inner.resolver.read().unwrap().clone();
+        let mut started = 0;
+        for &id in ids {
+            let l = self.inner.db.lock().unwrap().link(id)?;
+            // Listas viram itens em segundo plano; já baixando fica como está.
+            if !l.state.is_runnable() {
+                continue;
+            }
+            let busy = {
+                let run = self.inner.running.lock().unwrap();
+                if run.contains_key(&id) {
+                    continue;
+                }
+                run.values().filter(|r| r.host == l.host).count()
+            };
+            if busy >= resolver.host_slots(&l.host).unwrap_or(usize::MAX) {
+                continue;
+            }
+            launch(&self.inner, l)?;
+            started += 1;
+        }
+        Ok(started)
+    }
+
     /// Junta links num pacote existente.
     pub fn merge_into(&self, links: &[LinkId], package: PackageId) -> Result<()> {
         self.inner.db.lock().unwrap().move_links(links, package)?;
@@ -1262,7 +1293,14 @@ fn launch(inner: &Arc<Inner>, link: Link) -> Result<()> {
         remove_after: None,
     };
     let (ctl, progress) = (r.ctl.clone(), r.progress.clone());
-    inner.running.lock().unwrap().insert(link.id, r);
+    {
+        // "Baixar agora" e o agendador podem escolher o mesmo link juntos.
+        let mut run = inner.running.lock().unwrap();
+        if run.contains_key(&link.id) {
+            return Ok(());
+        }
+        run.insert(link.id, r);
+    }
     // O link pode ter sido removido entre a leitura da fila e agora.
     if let Err(e) = set_state(inner, link.id, LinkState::Downloading) {
         inner.running.lock().unwrap().remove(&link.id);

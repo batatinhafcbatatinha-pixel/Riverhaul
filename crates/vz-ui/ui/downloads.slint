@@ -40,8 +40,8 @@ component Row inherits Rectangle {
     in property <bool> collector;
     callback pressed(bool /* adicionar à seleção */);
     callback double-clicked;
-    // Ação do menu de contexto: start, pause, high, normal, low, password,
-    // copy, open, remove.
+    // Ação do menu de contexto: start, now, pause, high, normal, low, merge,
+    // password, copy, open, remove.
     callback menu(string);
 
     height: Theme.row-h;
@@ -134,6 +134,7 @@ component Row inherits Rectangle {
         height: 100%;
         Menu {
             MenuItem { title: root.collector ? "Baixar" : "Iniciar"; activated => { root.menu("start"); } }
+            MenuItem { title: "Baixar agora"; activated => { root.menu("now"); } }
             MenuItem { title: "Pausar"; enabled: !root.collector; activated => { root.menu("pause"); } }
             MenuSeparator { }
             Menu {
@@ -142,6 +143,7 @@ component Row inherits Rectangle {
                 MenuItem { title: "Normal"; activated => { root.menu("normal"); } }
                 MenuItem { title: "Baixa"; activated => { root.menu("low"); } }
             }
+            MenuItem { title: "Juntar a seleção neste pacote"; activated => { root.menu("merge"); } }
             MenuItem { title: "Senha do pacote…"; activated => { root.menu("password"); } }
             MenuItem { title: "Copiar link"; activated => { root.menu("copy"); } }
             MenuItem { title: "Mostrar na pasta"; activated => { root.menu("open"); } }

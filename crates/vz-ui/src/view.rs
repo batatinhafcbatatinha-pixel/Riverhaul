@@ -331,6 +331,7 @@ pub fn settings_from_with_keys(c: &Config, captcha_keys: &[String]) -> Settings 
     };
     Settings {
         download_dir: c.download_dir.display().to_string().into(),
+        package_dir: c.package_dir.clone().into(),
         max_parallel: if c.max_parallel == 0 {
             5
         } else {

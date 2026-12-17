@@ -52,6 +52,29 @@ pub fn file_dest(dir: &Path, name: &str) -> PathBuf {
     p
 }
 
+/// Subpasta do pacote a partir do modelo das configurações. Variáveis:
+/// `{pacote}`, `{host}` e `{data}` (AAAA-MM-DD). `/` ou `\\` criam níveis;
+/// cada nível é limpo com [`sanitize`] e `.`/`..`/vazios são ignorados.
+/// Modelo vazio ou sem nenhum nível válido equivale a `{pacote}`.
+pub fn package_dir(template: &str, package: &str, host: &str, date: &str) -> PathBuf {
+    let mut p = PathBuf::new();
+    for seg in template.split(['/', '\\']) {
+        let seg = seg
+            .replace("{pacote}", package)
+            .replace("{host}", host)
+            .replace("{data}", date);
+        let seg = seg.trim();
+        if seg.is_empty() || seg == "." || seg == ".." {
+            continue;
+        }
+        p.push(sanitize(seg));
+    }
+    if p.as_os_str().is_empty() {
+        p.push(sanitize(package));
+    }
+    p
+}
+
 /// `1536` → `"1,5 KB"`. Usa base 1024 e vírgula decimal (pt-BR).
 pub fn human_size(b: u64) -> String {
     const U: [&str; 5] = ["B", "KB", "MB", "GB", "TB"];
@@ -98,6 +121,19 @@ pub fn eta(bytes: u64, bytes_per_sec: f64) -> Option<Duration> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn package_dir_templates() {
+        let d = |t| package_dir(t, "Série: T1", "mega.nz", "2026-12-17");
+        assert_eq!(d("{pacote}"), PathBuf::from("Série_ T1"));
+        assert_eq!(d(""), PathBuf::from("Série_ T1"));
+        assert_eq!(d("{host}/{pacote}"), PathBuf::from("mega.nz").join("Série_ T1"));
+        assert_eq!(d("{data}\\{host}"), PathBuf::from("2026-12-17").join("mega.nz"));
+        // Sem escapar da pasta de downloads.
+        assert_eq!(d("../{pacote}"), PathBuf::from("Série_ T1"));
+        assert_eq!(d("../.."), PathBuf::from("Série_ T1"));
+        assert_eq!(d("Filmes {data}"), PathBuf::from("Filmes 2026-12-17"));
+    }
 
     #[test]
     fn durations() {

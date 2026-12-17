@@ -4,6 +4,8 @@ import { FormRow, Divider, ToolButton, Toggle } from "widgets.slint";
 
 export struct Settings {
     download-dir: string,
+    // modelo da subpasta: {pacote}, {host}, {data}
+    package-dir: string,
     max-parallel: int,
     unlimited-parallel: bool,
     // índice em ["Automático", "1", "2", "4", "8", "16"]
@@ -110,7 +112,7 @@ export component SettingsPage inherits Rectangle {
             }
             filter := LineEdit {placeholder-text:root.plugins-only?"Pesquisar plugins e domínios":"Pesquisar configurações"; }
 
-            if !root.plugins-only && root.matches(filter.text,"downloads pasta destino paralelo conexões velocidade coletar capturar links área transferência"): Section {
+            if !root.plugins-only && root.matches(filter.text,"downloads pasta destino subpasta modelo variáveis paralelo conexões velocidade coletar capturar links área transferência"): Section {
                 title: "Downloads";
                 FormRow {
                     label: "Pasta de destino";
@@ -121,6 +123,11 @@ export component SettingsPage inherits Rectangle {
                         LineEdit { text <=> root.s.download-dir; }
                         ToolButton { outline: true; text: "Escolher…"; clicked => { root.pick-folder(); } }
                     }
+                }
+                FormRow {
+                    label: "Subpasta de cada pacote";
+                    hint: "Variáveis: {pacote}, {host} e {data}. Use / para criar níveis, como {host}/{pacote}. Vale para os próximos pacotes.";
+                    LineEdit { width: 220px; placeholder-text: "{pacote}"; text <=> root.s.package-dir; }
                 }
                 FormRow {
                     label: "Downloads ao mesmo tempo";

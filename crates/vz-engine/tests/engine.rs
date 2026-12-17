@@ -195,6 +195,18 @@ async fn collected_waits_for_start() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn package_folder_follows_template() {
+    let dir = tempfile::tempdir().unwrap();
+    let e = engine(dir.path(), |c| c.package_dir = "{host}/{pacote}".into());
+    let r = e
+        .add_links(&["https://exemplo.org/f/a.bin".to_string()], Some("Meu: pacote"), false)
+        .unwrap();
+    let pkg = r.packages[0].0;
+    let dest = e.packages().unwrap().into_iter().find(|p| p.id == pkg).unwrap().dest;
+    assert_eq!(dest, dir.path().join("exemplo.org").join("Meu_ pacote"));
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn respects_parallel_limit_and_order() {
     let base = server().await;
     let dir = tempfile::tempdir().unwrap();

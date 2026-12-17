@@ -829,6 +829,7 @@ fn wire_callbacks(
             };
             let r = engine.update_config(|c| {
                 c.download_dir = s.download_dir.as_str().into();
+                c.package_dir = s.package_dir.trim().to_string();
                 c.max_parallel = if s.unlimited_parallel {
                     0
                 } else {

@@ -143,6 +143,9 @@ impl VideoPreset {
 #[serde(default)]
 pub struct Config {
     pub download_dir: PathBuf,
+    /// Subpasta de cada pacote dentro de `download_dir`. Variáveis:
+    /// `{pacote}`, `{host}`, `{data}`; `/` cria níveis.
+    pub package_dir: String,
     /// Downloads ao mesmo tempo; 0 = sem limite.
     pub max_parallel: u16,
     pub connections: Connections,
@@ -207,6 +210,7 @@ impl Default for Config {
     fn default() -> Self {
         Self {
             download_dir: dirs::download_dir().unwrap_or_else(|| PathBuf::from("Downloads")),
+            package_dir: "{pacote}".into(),
             max_parallel: 5,
             connections: Connections::Auto,
             speed_limit: None,

@@ -725,8 +725,12 @@ impl Engine {
         let resolver = self.inner.resolver.read().unwrap().clone();
         let mut lists = Vec::new();
         let mut db = self.inner.db.lock().unwrap();
+        let today = db.today()?;
         for (label, members) in groups {
-            let dest = cfg.download_dir.join(sanitize(&label));
+            let host = members.first().map(|&i| host_of(&fresh[i].0)).unwrap_or_default();
+            let dest = cfg
+                .download_dir
+                .join(vz_core::fmt::package_dir(&cfg.package_dir, &label, &host, &today));
             let pkg = db.add_package(&label, &dest)?;
             db.set_extract(pkg.id, extract)?;
             if let Some(preset) = video {
@@ -1987,8 +1991,9 @@ fn apply_expansion(
         let pkg_id = if name == parent.name {
             parent.id
         } else {
-            db.add_package(&name, &cfg.download_dir.join(sanitize(&name)))?
-                .id
+            let host = new.first().map(|l| host_of(&l.url)).unwrap_or_default();
+            let dir = vz_core::fmt::package_dir(&cfg.package_dir, &name, &host, &db.today()?);
+            db.add_package(&name, &cfg.download_dir.join(dir))?.id
         };
         db.set_extract(pkg_id, parent.extract)?;
         if pkg_id != parent.id {

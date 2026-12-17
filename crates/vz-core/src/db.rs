@@ -332,6 +332,13 @@ impl Db {
             .query_row("PRAGMA user_version", [], |r| r.get(0))?)
     }
 
+    /// Data local de hoje (AAAA-MM-DD), para a variável `{data}`.
+    pub fn today(&self) -> Result<String> {
+        Ok(self
+            .conn
+            .query_row("SELECT date('now','localtime')", [], |r| r.get(0))?)
+    }
+
     // ---------- pacotes ----------
 
     pub fn add_package(&self, name: &str, dest: &Path) -> Result<Package> {

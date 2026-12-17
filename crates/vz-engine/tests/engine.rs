@@ -221,6 +221,34 @@ async fn start_now_skips_the_queue() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn autostart_only_for_listed_hosts() {
+    let dir = tempfile::tempdir().unwrap();
+    let e = engine(dir.path(), |c| {
+        c.autostart = false;
+        c.autostart_hosts = vec!["rapido.org".into()];
+    });
+    let urls = [
+        "https://cdn.rapido.org/a.bin".to_string(),
+        "https://devagar.org/b.bin".to_string(),
+    ];
+    let r = e.add_links(&urls, None, false).unwrap();
+    let ids: Vec<LinkId> = r.packages.iter().flat_map(|(_, l)| l.clone()).collect();
+    let by_url = |u: &str| {
+        e.snapshot()
+            .unwrap()
+            .into_iter()
+            .find(|v| v.link.url == u)
+            .unwrap()
+            .link
+            .state
+    };
+    assert_eq!(ids.len(), 2);
+    // Subdomínio do site listado sai do Coletor; o outro espera.
+    assert_ne!(by_url(&urls[0]), LinkState::Collected);
+    assert_eq!(by_url(&urls[1]), LinkState::Collected);
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn package_folder_follows_template() {
     let dir = tempfile::tempdir().unwrap();
     let e = engine(dir.path(), |c| c.package_dir = "{host}/{pacote}".into());

@@ -40,6 +40,20 @@ pub enum ExtractWorkers {
     },
 }
 
+/// Domínios em minúsculas, sem "*." nem "www.", sem vazios nem repetidos.
+fn clean_domains(list: Vec<String>) -> Vec<String> {
+    let mut seen = std::collections::HashSet::new();
+    list.into_iter()
+        .map(|d| {
+            d.trim()
+                .trim_start_matches("*.")
+                .trim_start_matches("www.")
+                .to_ascii_lowercase()
+        })
+        .filter(|d| !d.is_empty() && seen.insert(d.clone()))
+        .collect()
+}
+
 fn default_disk_busy() -> u8 {
     90
 }
@@ -180,6 +194,9 @@ pub struct Config {
     pub sort: SortKey,
     /// Começar a baixar assim que o link é coletado.
     pub autostart: bool,
+    /// Sites que começam assim que coletados mesmo com `autostart`
+    /// desligado (vale também para os subdomínios).
+    pub autostart_hosts: Vec<String>,
     pub watch_clipboard: bool,
     pub extract: bool,
     pub extract_workers: ExtractWorkers,
@@ -243,6 +260,7 @@ impl Default for Config {
             speed_schedule: None,
             sort: SortKey::Manual,
             autostart: false,
+            autostart_hosts: Vec::new(),
             watch_clipboard: true,
             extract: true,
             extract_workers: ExtractWorkers::Auto {
@@ -332,12 +350,8 @@ impl Config {
                 s.limit = None;
             }
         }
-        let mut seen = std::collections::HashSet::new();
-        self.blocked_domains = std::mem::take(&mut self.blocked_domains)
-            .into_iter()
-            .map(|d| d.trim().trim_start_matches("*.").to_ascii_lowercase())
-            .filter(|d| !d.is_empty() && seen.insert(d.clone()))
-            .collect();
+        self.blocked_domains = clean_domains(std::mem::take(&mut self.blocked_domains));
+        self.autostart_hosts = clean_domains(std::mem::take(&mut self.autostart_hosts));
         self
     }
 

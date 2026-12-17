@@ -377,6 +377,7 @@ pub fn settings_from_with_keys(c: &Config, captcha_keys: &[String]) -> Settings 
         },
         warn_executables: c.warn_executables,
         blocked_domains: c.blocked_domains.join(", ").into(),
+        autostart_hosts: c.autostart_hosts.join(", ").into(),
         dns_fallback: c.dns_fallback,
         notify_finished: c.notify_finished,
         notify_failed: c.notify_failed,

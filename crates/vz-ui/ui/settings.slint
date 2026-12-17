@@ -38,6 +38,8 @@ export struct Settings {
     warn-executables: bool,
     // separados por vírgula
     blocked-domains: string,
+    // separados por vírgula
+    autostart-hosts: string,
     dns-fallback: bool,
     notify-finished: bool,
     notify-failed: bool,
@@ -118,7 +120,7 @@ export component SettingsPage inherits Rectangle {
             }
             filter := LineEdit {placeholder-text:root.plugins-only?"Pesquisar plugins e domínios":"Pesquisar configurações"; }
 
-            if !root.plugins-only && root.matches(filter.text,"downloads horário madrugada agenda faixa pasta destino subpasta modelo variáveis paralelo conexões velocidade coletar capturar links área transferência"): Section {
+            if !root.plugins-only && root.matches(filter.text,"downloads sites coletar autostart horário madrugada agenda faixa pasta destino subpasta modelo variáveis paralelo conexões velocidade coletar capturar links área transferência"): Section {
                 title: "Downloads";
                 FormRow {
                     label: "Pasta de destino";
@@ -179,6 +181,11 @@ export component SettingsPage inherits Rectangle {
                     label: "Começar assim que coletar";
                     hint: "Links adicionados entram direto na fila.";
                     Toggle { y: (parent.height - self.height) / 2; checked <=> root.s.autostart; }
+                }
+                if !root.s.autostart: FormRow {
+                    label: "Só destes sites, começar assim que coletar";
+                    hint: "Separados por vírgula; vale para os subdomínios. Os outros esperam no Coletor.";
+                    LineEdit { width: 300px; placeholder-text: "nenhum"; text <=> root.s.autostart-hosts; }
                 }
                 FormRow {
                     label: "Capturar links copiados";

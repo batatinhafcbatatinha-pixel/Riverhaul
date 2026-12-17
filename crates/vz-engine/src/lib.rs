@@ -725,10 +725,13 @@ impl Engine {
                     .collect()
             }
         };
-        let state = if start || cfg.autostart {
-            LinkState::Queued
-        } else {
-            LinkState::Collected
+        // Começa já: pedido explícito, opção global ou site da lista.
+        let state_for = |url: &str| {
+            if start || autostart_for(&cfg, &host_of(url)) {
+                LinkState::Queued
+            } else {
+                LinkState::Collected
+            }
         };
         let resolver = self.inner.resolver.read().unwrap().clone();
         let mut lists = Vec::new();
@@ -750,24 +753,28 @@ impl Engine {
                     return Err(e.into());
                 }
             }
-            let new: Vec<NewLink> = members
-                .iter()
-                .map(|&i| NewLink {
-                    url: fresh[i].0.clone(),
-                    name: fresh[i].1.clone(),
-                    ..NewLink::default()
-                })
-                .collect();
-            let ids: Vec<LinkId> = db
-                .add_links(pkg.id, &new, state.clone())?
-                .into_iter()
-                .map(|l| {
+            let mut ids: Vec<LinkId> = Vec::new();
+            for state in [LinkState::Queued, LinkState::Collected] {
+                let new: Vec<NewLink> = members
+                    .iter()
+                    .filter(|&&i| state_for(&fresh[i].0) == state)
+                    .map(|&i| NewLink {
+                        url: fresh[i].0.clone(),
+                        name: fresh[i].1.clone(),
+                        ..NewLink::default()
+                    })
+                    .collect();
+                if new.is_empty() {
+                    continue;
+                }
+                let queued = state == LinkState::Queued;
+                for l in db.add_links(pkg.id, &new, state)? {
                     if resolver.expands(&l.url) {
-                        lists.push(l.id);
+                        lists.push((l.id, queued));
                     }
-                    l.id
-                })
-                .collect();
+                    ids.push(l.id);
+                }
+            }
             self.inner.bus.emit(Event::LinksAdded {
                 package: pkg.id,
                 links: ids.clone(),
@@ -775,9 +782,9 @@ impl Engine {
             res.packages.push((pkg.id, ids));
         }
         drop(db);
-        for id in lists {
+        for (id, queued) in lists {
             let intent = ExpandIntent {
-                start: state == LinkState::Queued,
+                start: queued,
                 keep_package: package.is_some(),
                 depth: 0,
             };
@@ -1837,6 +1844,11 @@ fn finish(
     }
     Ok(())
 }
+/// Começar assim que coletado: opção global ou site na lista de autostart.
+fn autostart_for(cfg: &Config, host: &str) -> bool {
+    cfg.autostart || policy::blocked_by(host, &cfg.autostart_hosts).is_some()
+}
+
 /// Aplica ao limitador o limite que vale na hora local.
 fn apply_speed_schedule(inner: &Inner, cfg: &Config) {
     let rate = match cfg.speed_schedule {
@@ -2027,7 +2039,7 @@ fn apply_expansion(
         }
     };
     let cfg = inner.cfg.read().unwrap().clone();
-    let state = if intent.start || cfg.autostart {
+    let state = if intent.start || autostart_for(&cfg, &list.host) {
         LinkState::Queued
     } else {
         LinkState::Collected

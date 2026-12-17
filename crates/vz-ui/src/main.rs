@@ -961,6 +961,7 @@ fn wire_callbacks(
                 };
                 c.warn_executables = s.warn_executables;
                 c.blocked_domains = policy::parse_domains(&s.blocked_domains);
+                c.autostart_hosts = policy::parse_domains(&s.autostart_hosts);
                 c.dns_fallback = s.dns_fallback;
                 c.notify_finished = s.notify_finished;
                 c.notify_failed = s.notify_failed;

@@ -29,11 +29,19 @@ pub enum Connections {
 #[serde(rename_all = "snake_case")]
 pub enum ExtractWorkers {
     Fixed(u8),
-    /// Ajusta conforme CPU e RAM livres.
+    /// Ajusta conforme CPU, RAM livre e ocupação do disco.
     Auto {
         max_cpu_percent: u8,
         min_free_ram_mb: u32,
+        /// Não começa outra extração com algum disco ocupado acima disto
+        /// (100 desliga o critério). Configurações antigas ganham 90.
+        #[serde(default = "default_disk_busy")]
+        max_disk_percent: u8,
     },
+}
+
+fn default_disk_busy() -> u8 {
+    90
 }
 
 /// O que fazer quando o arquivo baixado é idêntico (mesmo SHA-256) a um
@@ -209,6 +217,7 @@ impl Default for Config {
             extract_workers: ExtractWorkers::Auto {
                 max_cpu_percent: 70,
                 min_free_ram_mb: 2048,
+                max_disk_percent: default_disk_busy(),
             },
             delete_archives_after_extract: false,
             trash_archives_after_extract: false,
@@ -266,8 +275,13 @@ impl Config {
         match &mut self.extract_workers {
             ExtractWorkers::Fixed(n) => *n = (*n).clamp(1, 16),
             ExtractWorkers::Auto {
-                max_cpu_percent, ..
-            } => *max_cpu_percent = (*max_cpu_percent).clamp(10, 100),
+                max_cpu_percent,
+                max_disk_percent,
+                ..
+            } => {
+                *max_cpu_percent = (*max_cpu_percent).clamp(10, 100);
+                *max_disk_percent = (*max_disk_percent).clamp(10, 100);
+            }
         }
         if self.speed_limit == Some(0) {
             self.speed_limit = None;
@@ -306,6 +320,25 @@ impl Config {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn old_auto_workers_gain_disk_target() {
+        let d = tempfile::tempdir().unwrap();
+        let p = d.path().join("config.toml");
+        std::fs::write(
+            &p,
+            "[extract_workers.auto]\nmax_cpu_percent = 50\nmin_free_ram_mb = 512\n",
+        )
+        .unwrap();
+        assert_eq!(
+            Config::load(&p).unwrap().extract_workers,
+            ExtractWorkers::Auto {
+                max_cpu_percent: 50,
+                min_free_ram_mb: 512,
+                max_disk_percent: 90
+            }
+        );
+    }
 
     #[test]
     fn missing_file_gives_default() {

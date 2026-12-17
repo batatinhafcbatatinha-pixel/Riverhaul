@@ -28,6 +28,9 @@ vz-guard = { path = "../vz-guard" }
 vz-net = { path = "../vz-net" }
 vz-plugins = { path = "../vz-plugins" }
 
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.59", features = ["Win32_System_Performance"] }
+
 [dev-dependencies]
 axum = "0.7"
 bytes = "1"

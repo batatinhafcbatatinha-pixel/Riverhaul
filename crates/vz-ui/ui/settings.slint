@@ -34,6 +34,10 @@ export struct Settings {
     notify-finished: bool,
     notify-failed: bool,
     workers:int,
+    // alvos do modo automático (workers == 0)
+    auto-cpu: int,
+    auto-ram-gb: int,
+    auto-disk: int,
     archive-action:int,
     quiet:bool,
     notify-file:bool,
@@ -151,8 +155,8 @@ export component SettingsPage inherits Rectangle {
                 }
             }
 
-            if !root.plugins-only && root.matches(filter.text,"depois do download hash defender duplicados idêntico extração extrair compactado vídeo codec idioma legendas api click load"): Section {
-                title: "DEPOIS DO DOWNLOAD";
+            if !root.plugins-only && root.matches(filter.text,"depois do download hash defender duplicados idêntico extração extrair compactado cpu memória disco vídeo codec idioma legendas api click load"): Section {
+                title: "Depois do download";
                 FormRow {
                     label: "Conferir hash";
                     hint: "Quando o site ou o pacote informa MD5/SHA.";
@@ -179,8 +183,21 @@ export component SettingsPage inherits Rectangle {
                 }
                 FormRow {
                     label:"Extrações simultâneas";
-                    hint:"Zero ajusta a quantidade conforme CPU e memória livres.";
+                    hint:"Zero ajusta a quantidade conforme CPU, memória livre e ocupação do disco.";
                     SpinBox {minimum:0; maximum:16; value <=> root.s.workers;}
+                }
+                if root.s.workers == 0: FormRow {
+                    label: "Só começar outra extração se";
+                    hint: "CPU abaixo de, memória livre acima de e o disco mais ocupado abaixo de. Disco em 100% ignora o critério.";
+                    HorizontalLayout {
+                        spacing: 6px;
+                        SpinBox { width: 76px; minimum: 10; maximum: 100; value <=> root.s.auto-cpu; }
+                        Text { text: "% CPU"; color: Theme.muted; font-size: Theme.fs-small; vertical-alignment: center; }
+                        SpinBox { width: 68px; minimum: 0; maximum: 256; value <=> root.s.auto-ram-gb; }
+                        Text { text: "GB RAM"; color: Theme.muted; font-size: Theme.fs-small; vertical-alignment: center; }
+                        SpinBox { width: 76px; minimum: 10; maximum: 100; value <=> root.s.auto-disk; }
+                        Text { text: "% disco"; color: Theme.muted; font-size: Theme.fs-small; vertical-alignment: center; }
+                    }
                 }
                 FormRow {
                     label:"Compactado após extrair";

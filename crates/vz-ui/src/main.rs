@@ -864,12 +864,12 @@ fn wire_callbacks(
                     c.extract_workers = vz_engine::vz_core::config::ExtractWorkers::Fixed(
                         s.workers.clamp(1, 255) as u8,
                     )
-                } else if matches!(
-                    c.extract_workers,
-                    vz_engine::vz_core::config::ExtractWorkers::Fixed(_)
-                ) {
-                    c.extract_workers =
-                        vz_engine::vz_core::config::Config::default().extract_workers
+                } else {
+                    c.extract_workers = vz_engine::vz_core::config::ExtractWorkers::Auto {
+                        max_cpu_percent: s.auto_cpu.clamp(10, 100) as u8,
+                        min_free_ram_mb: (s.auto_ram_gb.clamp(0, 256) as u32) * 1024,
+                        max_disk_percent: s.auto_disk.clamp(10, 100) as u8,
+                    }
                 }
             });
             if report(&ui, r).is_some() {

@@ -4,7 +4,8 @@
 //! (adicionar, iniciar, pausar, reordenar…), agenda os downloads respeitando
 //! vagas e limites por host, e publica tudo no barramento de eventos.
 
-pub mod captcha;
+mod captcha;
+pub mod diskload;
 pub mod dlc;
 mod extract;
 pub mod media_tools;

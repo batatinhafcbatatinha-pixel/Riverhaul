@@ -84,6 +84,7 @@ pub(super) fn schedule(inner: &Arc<Inner>, id: PackageId) {
             }
         };
         let mut system = sysinfo::System::new();
+        let mut disks = crate::diskload::DiskLoad::new();
         loop {
             if inner.shutdown.load(Ordering::Relaxed) {
                 return;
@@ -91,14 +92,22 @@ pub(super) fn schedule(inner: &Arc<Inner>, id: PackageId) {
             if let ExtractWorkers::Auto {
                 max_cpu_percent,
                 min_free_ram_mb,
+                max_disk_percent,
             } = cfg.extract_workers
             {
                 system.refresh_cpu_usage();
+                let _ = disks.busy_percent();
                 tokio::time::sleep(Duration::from_millis(500)).await;
                 system.refresh_cpu_usage();
                 system.refresh_memory();
+                // Disco: a mesma janela de 500 ms da CPU. Sem leitura, não barra.
+                let disk_busy = max_disk_percent < 100
+                    && disks
+                        .busy_percent()
+                        .is_some_and(|b| b > f64::from(max_disk_percent));
                 if system.global_cpu_usage() > max_cpu_percent.max(1) as f32
                     || system.available_memory() < u64::from(min_free_ram_mb) * 1048576
+                    || disk_busy
                 {
                     tokio::time::sleep(Duration::from_secs(2)).await;
                     continue;

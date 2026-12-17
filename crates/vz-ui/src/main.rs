@@ -274,7 +274,22 @@ fn main() {
             Ok(None) => {}
         }
     }
-    ui.set_account_list(engine.accounts().join("\n").into());
+    show_accounts(&ui, &engine);
+    engine.check_accounts(None);
+    {
+        let e = engine.clone();
+        ui.on_check_accounts(move |d| {
+            e.check_accounts(if d.is_empty() { None } else { Some(d.as_str()) });
+        });
+    }
+    // Reconsulta as contas a cada 6 h com o programa aberto.
+    let account_timer = Timer::default();
+    {
+        let e = engine.clone();
+        account_timer.start(TimerMode::Repeated, Duration::from_secs(6 * 3600), move || {
+            e.check_accounts(None);
+        });
+    }
     {
         let w = ui.as_weak();
         let e = engine.clone();
@@ -283,7 +298,8 @@ fn main() {
             if let Some(ui) = w.upgrade() {
                 match e.unlock(&dir, Some(pass.as_str())) {
                     Ok(()) => {
-                        ui.set_account_list(e.accounts().join("\n").into());
+                        show_accounts(&ui, &e);
+                        e.check_accounts(None);
                         let keys = e.captcha_keys();
                         let cfg = e.config();
                         let mut s = ui.get_settings();
@@ -318,7 +334,10 @@ fn main() {
                     };
                 match e.save_account(&domain, &secret, premium, expires) {
                     Ok(()) => {
-                        ui.set_account_list(e.accounts().join("\n").into());
+                        show_accounts(&ui, &e);
+                        if !domain.is_empty() && !secret.is_empty() {
+                            e.check_accounts(Some(domain.trim().trim_start_matches("www.")));
+                        }
                         toast(&ui, "Cofre atualizado", false)
                     }
                     Err(err) => toast(&ui, err.to_string(), true),
@@ -1147,6 +1166,16 @@ fn forward_events(
                         notify::show("Conta expirada", &text)
                     }
                     Some((text, level != NoticeLevel::Info))
+                }
+                Event::AccountsChecked { .. } => {
+                    let ui2 = ui.clone();
+                    let engine2 = engine.clone();
+                    let _ = slint::invoke_from_event_loop(move || {
+                        if let Some(ui) = ui2.upgrade() {
+                            show_accounts(&ui, &engine2);
+                        }
+                    });
+                    None
                 }
                 Event::PluginsChanged {
                     loaded,

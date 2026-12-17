@@ -10,7 +10,7 @@
 export const manifest = {
   id: "pixeldrain",
   name: "Pixeldrain",
-  version: "1.1.0",
+  version: "1.2.0",
   author: "Vazão",
   domains: ["pixeldrain.com", "pixeldra.in", "pixeldrain.net", "pixeldrain.dev"],
   patterns: [
@@ -100,4 +100,36 @@ export async function expand(link, ctx) {
         size: c.file_size,
       })),
   };
+}
+
+// Situação da conta, com a sessão do navegador guardada no cofre (cookie
+// pd_auth_key). Campos de /api/user, como no cliente oficial
+// (Fornaxian/pixeldrain_api_client, pixelapi/user.go).
+export async function account(link, ctx) {
+  const r = ctx.http.get(API + "/user", { headers: { Accept: "application/json" } });
+  if (r.status === 401 || r.status === 403) {
+    return { valid: false, message: "o Pixeldrain não reconheceu a sessão; entre de novo" };
+  }
+  let u;
+  try {
+    u = r.json();
+  } catch (_) {
+    throw new Error("o Pixeldrain respondeu HTTP " + r.status);
+  }
+  if (!r.ok || u.success === false) {
+    throw new Error("Pixeldrain: " + (u.message || u.value || "HTTP " + r.status));
+  }
+  const sub = u.subscription || {};
+  const plan = String(sub.id || "");
+  const premium = plan !== "" && !/free/i.test(plan) && !/free/i.test(String(sub.type || ""));
+  const out = { valid: true, premium };
+  const cap = Number(sub.monthly_transfer_cap || 0);
+  if (cap > 0) out.trafficLeft = Math.max(0, cap - Number(u.monthly_transfer_used || 0));
+  const notes = [];
+  if (sub.name) notes.push("plano " + sub.name);
+  if (typeof u.balance_micro_eur === "number") {
+    notes.push("saldo € " + (u.balance_micro_eur / 1e6).toFixed(2).replace(".", ","));
+  }
+  if (notes.length) out.message = notes.join(", ");
+  return out;
 }

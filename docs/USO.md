@@ -22,7 +22,9 @@ Ao abrir um banco antigo com o cofre disponível, o Vazão migra senhas de pacot
 
 No Windows, digite o domínio de um plugin embutido e use **Entrar**. A janela WebView2 tem perfil temporário. Faça login no próprio site e feche a janela. Confirme se deseja guardar a sessão daquele domínio. Outra opção é informar manualmente cookies no formato `nome=valor; outro=valor`. A validade manual usa o fim da data em UTC. A opção premium informa a modalidade ao plugin. O site decide se a sessão tem acesso.
 
-A sessão é usada em HTTPS pelo plugin JavaScript embutido do domínio correspondente. Um plugin local que substitui o embutido não recebe os cookies do cofre. A validade automática do login e a franquia de tráfego dependem do host e ainda não são consultadas.
+A sessão é usada em HTTPS pelo plugin JavaScript embutido do domínio correspondente. Um plugin local que substitui o embutido não recebe os cookies do cofre.
+
+Quando o plugin sabe consultar a conta (hoje, o Pixeldrain), o Vazão confere no site se a sessão ainda vale, se é premium, até quando e quanto tráfego resta. A consulta roda ao salvar ou entrar, ao abrir o cofre, a cada 6 horas e pelo botão **Conferir nos sites**. A tabela mostra a situação, a última consulta e a observação do site. Para os outros hosts valem os dados digitados.
 
 AkiraBox, DataNodes e VikingFile podem solicitar captcha. O link aguarda sem ocupar uma vaga de download. Em **Contas**, abra o site e resolva o desafio. No Windows, confirme a transferência que a janela interceptar. Também é possível colar o HTTPS direto ou tentar novamente. Links vinculados à sessão do navegador podem expirar.
 
@@ -97,4 +99,4 @@ Para publicar um catálogo assinado, gere uma chave com `jd-port catalog-key`, g
 
 ## Pendências do roadmap
 
-Ainda faltam a validação pública dos hosts restantes e da popularidade dos 50 primeiros, a publicação de um catálogo oficial assinado (a ferramenta de assinatura já existe, mas não há servidor padrão), a confirmação de saldo e assinatura pelos sites e o uso de disco na admissão dos workers automáticos de extração (a extração em si já monitora o espaço a cada 200 ms). O plugin VikingFile extrai o desafio Turnstile para OCR/serviços; AkiraBox e DataNodes ainda só detectam captcha e caem na janela manual. O cliente móvel precisa de validação em aparelhos físicos.
+Ainda faltam a validação pública dos hosts restantes e da popularidade dos 50 primeiros e a publicação de um catálogo oficial assinado (a ferramenta de assinatura já existe, mas não há servidor padrão). A consulta de conta existe para o Pixeldrain; os outros hosts precisam de `account` no plugin. O cliente móvel precisa de validação em aparelhos físicos.

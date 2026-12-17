@@ -62,6 +62,11 @@ pub enum Event {
         removed: Vec<String>,
         errors: Vec<String>,
     },
+    /// As contas do cofre foram consultadas nos sites (situação, validade,
+    /// tráfego). A interface relê a lista.
+    AccountsChecked {
+        domains: Vec<String>,
+    },
     /// Algo que o usuário precisa ver (disco cheio, conta expirada…).
     Notice {
         level: NoticeLevel,

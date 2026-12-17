@@ -272,6 +272,10 @@ fn account_is_scoped_to_builtin_domain() {
         cookie: "sid=secret".into(),
         premium: true,
         expires: 0,
+        checked_at: 0,
+        valid: None,
+        traffic_left: None,
+        note: None,
     });
     let env = env_with(Fake::default());
     *env.vault.lock().unwrap() = Some(v);
@@ -283,6 +287,55 @@ fn account_is_scoped_to_builtin_domain() {
     assert_eq!(check(&builtin, "https://t.com/a"), "https://t.com/vip");
     assert_eq!(check(&builtin, "https://other.com/a"), "https://t.com/free");
     assert_eq!(check(&builtin, "http://t.com/a"), "https://t.com/free");
+}
+
+#[test]
+fn account_status_comes_from_site_even_after_local_expiry() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut v = vz_vault::Vault::open(dir.path(), Some("teste")).unwrap();
+    v.data.accounts.push(vz_vault::Account {
+        domain: "t.com".into(),
+        cookie: "sid=secret".into(),
+        premium: false,
+        expires: 1,
+        checked_at: 0,
+        valid: None,
+        traffic_left: None,
+        note: None,
+    });
+    let env = env_with(Fake::default().json(
+        "https://t.com/api/me",
+        r#"{"plan":"pro","until":1900000000,"left":5368709120}"#,
+    ));
+    *env.vault.lock().unwrap() = Some(v);
+    let body = r#"
+export async function resolve(link) { return link.url; }
+export async function account(link, ctx) {
+  const me = ctx.http.get("https://" + link.host + "/api/me").json();
+  return { valid: true, premium: me.plan === "pro", expires: me.until, trafficLeft: me.left, message: "plano " + me.plan };
+}"#;
+    let src = format!("{HEAD}{body}");
+    let local = JsPlugin::load("t.js", &src, env.clone()).unwrap();
+    // Plugin local não recebe a sessão do cofre: nada a consultar.
+    assert_eq!(local.account_blocking("t.com").unwrap(), None);
+    let s = local.builtin().account_blocking("t.com").unwrap().unwrap();
+    assert_eq!(
+        s,
+        AccountStatus {
+            valid: true,
+            premium: Some(true),
+            expires: Some(1_900_000_000),
+            traffic_left: Some(5 << 30),
+            message: Some("plano pro".into()),
+        }
+    );
+    // Sem conta para o domínio, não roda.
+    assert_eq!(local.builtin().account_blocking("outro.com").unwrap(), None);
+    // Plugin sem `account`: não sabe consultar.
+    let plain = JsPlugin::load("p.js", &format!("{HEAD} export async function resolve(l) {{ return l.url; }}"), env)
+        .unwrap()
+        .builtin();
+    assert_eq!(plain.account_blocking("t.com").unwrap(), None);
 }
 
 #[test]

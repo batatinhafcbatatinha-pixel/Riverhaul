@@ -246,6 +246,27 @@ Os módulos `.js` da pasta entram em ordem de nome no vetor `plugins`. Sirva o J
 
 `ctx.account` é nulo quando não existe sessão válida para o domínio. Em plugins JavaScript embutidos pode conter `domain` e `premium`. O cliente HTTP aplica cookies da sessão a HTTPS no domínio cadastrado. Plugins assinados e locais não recebem os cookies do cofre.
 
+### `account(link, ctx)`: situação da conta
+
+Opcional. Quando existe, o Vazão consulta o site ao salvar ou entrar numa conta, ao abrir o cofre, pelo botão **Conferir nos sites** e a cada 6 horas. `link.url` é `https://<domínio>/` e `link.host` é o domínio da conta; a sessão do cofre já vai nos cookies, mesmo que a validade digitada tenha passado (quem decide é o site). A função só roda em plugins embutidos e com uma conta salva para o domínio.
+
+```js
+export async function account(link, ctx) {
+  const r = ctx.http.get("https://" + link.host + "/api/me");
+  if (r.status === 401) return { valid: false, message: "entre de novo" };
+  const me = r.json();
+  return {
+    valid: true,
+    premium: me.plan !== "free",
+    expires: me.paidUntil,          // segundos Unix; omita se o site não informa
+    trafficLeft: me.bytesLeft,      // bytes; omita se não há limite
+    message: "plano " + me.plan,    // aparece embaixo da situação
+  };
+}
+```
+
+O que o site informa substitui o que o usuário digitou: `premium` e `expires` vão para o cofre, e `premium: false` sem `expires` apaga a data. Devolver `null` (ou não exportar a função) deixa a conta como está. Se a consulta lançar erro, o motivo aparece na tela Contas e os dados anteriores ficam. O plugin do Pixeldrain é um exemplo real (`/api/user`).
+
 Quando uma página exige intervenção manual, `ctx.captcha.request()` em `resolve` interrompe a resolução e libera o worker. A tela Contas lista os pedidos. O usuário pode concluir o desafio e fornecer uma URL HTTPS direta ou repetir a resolução.
 
 Com um desafio, `ctx.captcha.request(desafio)` tenta, nesta ordem: o OCR local (captchas de imagem), o navegador interno (captchas de site) e o serviço externo escolhido pelo usuário (2Captcha, Anti-Captcha ou CapSolver). Devolve o texto ou token como string. Se nada resolver, lança o mesmo `VzCaptcha` do pedido manual. `ctx.captcha.solve(desafio)` não cai no fluxo manual: devolve o erro do resolvedor para o plugin.

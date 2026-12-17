@@ -255,7 +255,10 @@ export component AppWindow inherits Window {
     in property <[SearchRow]> search-results;
     in property <string> history-message;
     callback history-search(string);
-    in property <string> account-list;
+    in property <[AccountRow]> accounts;
+    in property <bool> vault-unlocked;
+    in property <int> extract-passwords;
+    callback check-accounts(string);
     in property <image> pairing-code;
     in property <bool> mobile-enabled;
     callback pair-mobile();
@@ -447,10 +450,22 @@ export component AppWindow inherits Window {
                 }
                 if root.page == 4: AccountsPage {
                     vertical-stretch: 1;
-                    Text { text: "Contas e cofre"; color: Theme.text; font-size: 18px; }
-                    if root.captchas>0: VerticalLayout {
-                        spacing:6px;
-                        Text {text:root.captchas+" captcha(s) pendente(s). Resolva no site de "+root.captcha-host+" e cole o link direto."; color:Theme.warn; wrap:word-wrap;}
+                    accounts: root.accounts;
+                    unlocked: root.vault-unlocked;
+                    extract-passwords: root.extract-passwords;
+                    web-login: root.web-login;
+                    captchas: root.captchas;
+                    captcha-host: root.captcha-host;
+                    unlock(p) => { root.unlock-vault(p); }
+                    save-account(d, s, p, v) => { root.save-account(d, s, p, v); }
+                    login(d, p) => { root.account-login(d, p); }
+                    captcha-open => { root.captcha-open(); }
+                    captcha-continue(u) => { root.captcha-continue(u); }
+                    check(d) => { root.check-accounts(d); }
+                    if root.mobile-enabled: VerticalLayout {
+                        spacing: 8px;
+                        Text { text: "Celular"; color: Theme.text; font-size: Theme.fs-section; font-weight: 600; }
+                        Text { text: "O QR vale uma vez e expira em 2 minutos. Não compartilhe capturas dele."; color: Theme.muted; font-size: Theme.fs-small; wrap: word-wrap; }
                         HorizontalLayout {
                             spacing: 16px;
                             alignment: start;

@@ -17,6 +17,18 @@ pub struct Account {
     pub cookie: String,
     pub premium: bool,
     pub expires: i64,
+    /// Última consulta ao site (segundos Unix); 0 = nunca.
+    #[serde(default)]
+    pub checked_at: i64,
+    /// Resposta da última consulta: a sessão ainda entra na conta.
+    #[serde(default)]
+    pub valid: Option<bool>,
+    /// Tráfego restante informado pelo site, em bytes.
+    #[serde(default)]
+    pub traffic_left: Option<u64>,
+    /// Observação do site ou o erro da consulta.
+    #[serde(default)]
+    pub note: Option<String>,
 }
 #[derive(Default, Serialize, Deserialize)]
 pub struct Data {

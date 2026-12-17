@@ -4,7 +4,7 @@
 //! (adicionar, iniciar, pausar, reordenar…), agenda os downloads respeitando
 //! vagas e limites por host, e publica tudo no barramento de eventos.
 
-mod captcha;
+pub mod captcha;
 pub mod diskload;
 pub mod dlc;
 mod extract;
@@ -139,6 +139,23 @@ struct ExpandIntent {
     depth: u8,
 }
 
+/// Conta guardada no cofre, sem cookie nem senha.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AccountEntry {
+    pub domain: String,
+    pub premium: bool,
+    /// Fim da validade em segundos Unix; 0 = sem data.
+    pub expires: i64,
+    pub expired: bool,
+    /// Última consulta ao site; 0 = nunca consultada.
+    pub checked_at: i64,
+    /// O site recusou a sessão na última consulta.
+    pub rejected: bool,
+    pub traffic_left: Option<u64>,
+    /// Observação do site ou erro da consulta.
+    pub note: Option<String>,
+}
+
 #[derive(Clone)]
 pub struct Engine {
     inner: Arc<Inner>,
@@ -194,24 +211,78 @@ impl Engine {
                     .data
                     .accounts
                     .iter()
-                    .map(|a| {
-                        format!(
-                            "{} • {}",
-                            a.domain,
-                            if a.expires != 0 && a.expires < vz_core::db::now() {
-                                "expirada"
-                            } else if a.premium {
-                                "premium"
-                            } else {
-                                "comum"
-                            }
-                        )
+                    .map(|a| AccountEntry {
+                        domain: a.domain.clone(),
+                        premium: a.premium,
+                        expires: a.expires,
+                        expired: a.expires != 0 && a.expires < now,
+                        checked_at: a.checked_at,
+                        rejected: a.valid == Some(false),
+                        traffic_left: a.traffic_left,
+                        note: a.note.clone(),
                     })
                     .collect();
                 list.sort_by(|a, b| a.domain.cmp(&b.domain));
                 list
             })
             .unwrap_or_default()
+    }
+    /// Consulta nos sites a situação das contas do cofre (todas, ou só
+    /// `domain`) em segundo plano. O site manda: premium e validade
+    /// informados por ele substituem os digitados. Emite
+    /// [`Event::AccountsChecked`] ao terminar.
+    pub fn check_accounts(&self, domain: Option<&str>) {
+        let domains: Vec<String> = match self.inner.vault.lock().unwrap().as_ref() {
+            Some(v) => v
+                .data
+                .accounts
+                .iter()
+                .map(|a| a.domain.clone())
+                .filter(|d| domain.is_none_or(|x| x == d.as_str()))
+                .collect(),
+            None => return,
+        };
+        let Some(registry) = self.inner.plugins.read().unwrap().clone() else {
+            return;
+        };
+        let inner = self.inner.clone();
+        self.inner.rt.spawn(async move {
+            let mut checked = Vec::new();
+            for d in domains {
+                let Some(plugin) = registry.for_host(&d) else {
+                    continue;
+                };
+                let result = plugin.account(&d).await;
+                if matches!(result, Ok(None)) {
+                    continue;
+                }
+                let mut guard = inner.vault.lock().unwrap();
+                let Some(vault) = guard.as_mut() else { return };
+                let Some(a) = vault.data.accounts.iter_mut().find(|a| a.domain == d) else {
+                    continue;
+                };
+                apply_account_status(a, result, vz_core::db::now());
+                if let Err(e) = vault.save() {
+                    inner.bus.emit(Event::Notice {
+                        level: NoticeLevel::Warning,
+                        text: format!("Não foi possível gravar o cofre: {e}"),
+                    });
+                }
+                checked.push(d);
+            }
+            if !checked.is_empty() {
+                inner.bus.emit(Event::AccountsChecked { domains: checked });
+            }
+        });
+    }
+    /// Quantas senhas de extração estão guardadas no cofre.
+    pub fn extract_password_count(&self) -> usize {
+        self.inner
+            .vault
+            .lock()
+            .unwrap()
+            .as_ref()
+            .map_or(0, |v| v.data.passwords.len())
     }
     /// Salva (ou remove, com chave vazia) a chave de um fornecedor de captcha
     /// no cofre. Aceita `2captcha`, `anticaptcha` e `capsolver`.
@@ -306,6 +377,10 @@ impl Engine {
                 cookie: cookie.to_owned(),
                 premium,
                 expires,
+                checked_at: 0,
+                valid: None,
+                traffic_left: None,
+                note: None,
             })
         }
         if let Err(e) = vault.save() {
@@ -1960,4 +2035,83 @@ fn apply_expansion(
         );
     }
     Ok(())
+}
+
+/// Grava no cofre o que o site respondeu sobre a conta.
+fn apply_account_status(
+    a: &mut vz_vault::Account,
+    result: std::result::Result<Option<vz_plugins::AccountStatus>, vz_plugins::PluginError>,
+    now: i64,
+) {
+    a.checked_at = now;
+    match result {
+        Ok(Some(s)) => {
+            a.valid = Some(s.valid);
+            if let Some(p) = s.premium {
+                a.premium = p;
+            }
+            if let Some(e) = s.expires {
+                a.expires = e;
+            } else if s.premium == Some(false) {
+                // Conta comum não vence: a data digitada era do plano.
+                a.expires = 0;
+            }
+            a.traffic_left = s.traffic_left;
+            a.note = s.message;
+        }
+        Ok(None) => {}
+        // Falha na consulta (site fora do ar, plugin quebrado): mantém o que
+        // se sabia e guarda o motivo.
+        Err(e) => a.note = Some(format!("consulta falhou: {e}")),
+    }
+}
+
+#[cfg(test)]
+mod account_tests {
+    use super::*;
+
+    fn account(premium: bool, expires: i64) -> vz_vault::Account {
+        vz_vault::Account {
+            domain: "x.com".into(),
+            cookie: "a=b".into(),
+            premium,
+            expires,
+            checked_at: 0,
+            valid: None,
+            traffic_left: None,
+            note: None,
+        }
+    }
+
+    #[test]
+    fn site_answer_overrides_typed_data() {
+        let mut a = account(false, 0);
+        let status = vz_plugins::AccountStatus {
+            valid: true,
+            premium: Some(true),
+            expires: Some(2_000_000_000),
+            traffic_left: Some(1 << 30),
+            message: Some("Pro".into()),
+        };
+        apply_account_status(&mut a, Ok(Some(status)), 100);
+        assert!(a.premium);
+        assert_eq!((a.expires, a.checked_at, a.valid), (2_000_000_000, 100, Some(true)));
+        assert_eq!((a.traffic_left, a.note.as_deref()), (Some(1 << 30), Some("Pro")));
+
+        // Plano acabou: o site diz que virou conta comum, sem data.
+        let free = vz_plugins::AccountStatus { valid: true, premium: Some(false), ..Default::default() };
+        apply_account_status(&mut a, Ok(Some(free)), 200);
+        assert!(!a.premium);
+        assert_eq!(a.expires, 0);
+    }
+
+    #[test]
+    fn failed_check_keeps_what_was_known() {
+        let mut a = account(true, 5);
+        a.valid = Some(true);
+        apply_account_status(&mut a, Err(vz_plugins::PluginError::Failed("HTTP 503".into())), 9);
+        assert!(a.premium);
+        assert_eq!((a.expires, a.valid, a.checked_at), (5, Some(true), 9));
+        assert_eq!(a.note.as_deref(), Some("consulta falhou: HTTP 503"));
+    }
 }

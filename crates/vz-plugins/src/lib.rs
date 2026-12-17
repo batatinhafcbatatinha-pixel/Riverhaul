@@ -60,6 +60,21 @@ pub struct Expanded {
     pub hash: Option<Checksum>,
 }
 
+/// Situação da conta informada pelo próprio site (`account` do plugin).
+/// Campos `None`: o site não informa.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct AccountStatus {
+    /// A sessão ainda entra na conta.
+    pub valid: bool,
+    pub premium: Option<bool>,
+    /// Fim do plano, em segundos Unix.
+    pub expires: Option<i64>,
+    /// Tráfego que ainda pode ser baixado, em bytes.
+    pub traffic_left: Option<u64>,
+    /// Observação do site ("plano Pro", "limite diário").
+    pub message: Option<String>,
+}
+
 /// Erro de plugin, já em texto para o usuário.
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum PluginError {
@@ -93,6 +108,12 @@ pub trait HostPlugin: Send + Sync {
     /// Expande uma URL de lista em links (só para `manifest.list_patterns`).
     async fn expand(&self, _link: &Link) -> Result<Vec<Expanded>, PluginError> {
         Err(PluginError::Failed("este plugin não expande listas".into()))
+    }
+
+    /// Situação da conta salva para `domain`, consultada no site.
+    /// `Ok(None)`: o plugin não sabe consultar ou não há sessão salva.
+    async fn account(&self, _domain: &str) -> Result<Option<AccountStatus>, PluginError> {
+        Ok(None)
     }
 
     /// Este plugin cuida da URL (arquivo ou lista)?

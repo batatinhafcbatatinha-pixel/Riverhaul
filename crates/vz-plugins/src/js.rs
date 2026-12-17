@@ -12,7 +12,7 @@
 use crate::captcha::{CaptchaSolve, Challenge};
 use crate::http::{Http, Request, Session, USER_AGENT};
 use crate::storage::Storage;
-use crate::{Expanded, HostPlugin, Manifest, PluginError, Resolved};
+use crate::{AccountStatus, Expanded, HostPlugin, Manifest, PluginError, Resolved};
 use async_trait::async_trait;
 use base64::Engine as _;
 use rquickjs::{
@@ -453,6 +453,30 @@ impl JsPlugin {
 
     /// Chama uma função exportada e devolve o resultado em JSON.
     fn call_blocking(&self, func: &str, link: &Link) -> Result<(String, CallState), PluginError> {
+        match self.call_optional(func, link)? {
+            Some(out) => Ok(out),
+            None => Err(self.broken(format!("{func} não devolveu nada"))),
+        }
+    }
+
+    /// Como [`Self::call_blocking`], mas `None` quando a função não foi
+    /// exportada ou devolveu `null`/`undefined`.
+    fn call_optional(
+        &self,
+        func: &str,
+        link: &Link,
+    ) -> Result<Option<(String, CallState)>, PluginError> {
+        self.call_with(link, func, false)
+    }
+
+    /// `for_account`: só roda com sessão do cofre (inclusive vencida pela
+    /// data local) e devolve `None` sem ela.
+    fn call_with(
+        &self,
+        link: &Link,
+        func: &str,
+        for_account: bool,
+    ) -> Result<Option<(String, CallState)>, PluginError> {
         let link_json = serde_json::json!({
             "url": link.url,
             "name": link.name,
@@ -479,7 +503,8 @@ impl JsPlugin {
                 if url.scheme() == "https" && self.manifest.domains.iter().any(|d| d == domain) {
                     if let Some(v) = self.env.vault.lock().unwrap().as_ref() {
                         if let Some(a) = v.data.accounts.iter().find(|a| {
-                            a.domain == domain && (a.expires == 0 || a.expires > vz_core::db::now())
+                            a.domain == domain
+                                && (for_account || a.expires == 0 || a.expires > vz_core::db::now())
                         }) {
                             session.seed_cookie(domain, &a.cookie);
                             account = serde_json::json!({"domain":domain,"premium":a.premium});
@@ -488,8 +513,13 @@ impl JsPlugin {
                 }
             }
         }
+        if for_account && account.is_null() {
+            return Ok(None);
+        }
         let out = with_module_call(self, session, account, call.clone(), |ctx, ns| {
-            let f: Function = ns.get(func)?;
+            let Some(f) = ns.get::<_, Option<Function>>(func)? else {
+                return Ok(None);
+            };
             let link_v = ctx.json_parse(link_json.clone())?;
             let api: Object = ctx.globals().get("__vzCtx")?;
             let v: Value = f.call((link_v, api))?;
@@ -500,8 +530,8 @@ impl JsPlugin {
             ctx.json_stringify(v)?.map(|s| s.to_string()).transpose()
         });
         match out {
-            Ok(Ok(Some(j))) => Ok((j, call)),
-            Ok(Ok(None)) => Err(broken(format!("{func} não devolveu nada"))),
+            Ok(Ok(Some(j))) if j != "null" => Ok(Some((j, call))),
+            Ok(Ok(_)) => Ok(None),
             Ok(Err(e)) => Err(e.into_plugin_error(&self.manifest.id)),
             Err(e) => Err(broken(e.to_string())),
         }
@@ -631,6 +661,57 @@ impl JsPlugin {
     }
 }
 
+impl JsPlugin {
+    /// Roda `account` (bloqueia): a situação da conta salva para `domain`,
+    /// consultada no próprio site com a sessão do cofre.
+    pub fn account_blocking(&self, domain: &str) -> Result<Option<AccountStatus>, PluginError> {
+        let link = Link {
+            id: vz_core::model::LinkId(0),
+            package: vz_core::model::PackageId(0),
+            url: format!("https://{domain}/"),
+            host: domain.to_string(),
+            name: String::new(),
+            size: None,
+            done: 0,
+            state: vz_core::model::LinkState::Queued,
+            priority: Default::default(),
+            position: 0,
+            added_at: 0,
+            expected_hash: None,
+            password: None,
+        };
+        // Sem sessão no cofre o plugin não tem o que consultar. Contas
+        // vencidas pela data local também são consultadas: o site decide.
+        let Some((json, _)) = self.call_with(&link, "account", true)? else {
+            return Ok(None);
+        };
+        let o: AccountOut = serde_json::from_str(&json).map_err(|e| {
+            self.broken(format!(
+                "account deve devolver {{ valid, premium, expires, trafficLeft, message }} ({e})"
+            ))
+        })?;
+        Ok(Some(AccountStatus {
+            valid: o.valid.unwrap_or(true),
+            premium: o.premium,
+            expires: o.expires.filter(|e| *e > 0.0).map(|e| e as i64),
+            traffic_left: o.traffic_left.filter(|t| *t >= 0.0).map(|t| t as u64),
+            message: o.message.map(|m| m.trim().to_string()).filter(|m| !m.is_empty()),
+        }))
+    }
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct AccountOut {
+    valid: Option<bool>,
+    premium: Option<bool>,
+    /// Segundos Unix.
+    expires: Option<f64>,
+    /// Bytes.
+    traffic_left: Option<f64>,
+    message: Option<String>,
+}
+
 #[async_trait]
 impl HostPlugin for JsPlugin {
     fn manifest(&self) -> &Manifest {
@@ -649,6 +730,14 @@ impl HostPlugin for JsPlugin {
         let me = self.clone_handle();
         let link = link.clone();
         tokio::task::spawn_blocking(move || me.expand_blocking(&link))
+            .await
+            .unwrap_or_else(|e| Err(self.broken(format!("falha interna: {e}"))))
+    }
+
+    async fn account(&self, domain: &str) -> Result<Option<AccountStatus>, PluginError> {
+        let me = self.clone_handle();
+        let domain = domain.to_string();
+        tokio::task::spawn_blocking(move || me.account_blocking(&domain))
             .await
             .unwrap_or_else(|e| Err(self.broken(format!("falha interna: {e}"))))
     }

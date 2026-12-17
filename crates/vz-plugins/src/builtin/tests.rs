@@ -478,3 +478,95 @@ fn mega_files_and_folders() {
         assert_eq!(items[0].package.as_deref(), Some(package));
     }
 }
+
+#[test]
+fn pixeldrain_account_reads_plan_and_transfer() {
+    let vault = |dir: &std::path::Path| {
+        let mut v = vz_vault::Vault::open(dir, Some("teste")).unwrap();
+        v.data.accounts.push(vz_vault::Account {
+            domain: "pixeldrain.com".into(),
+            cookie: "pd_auth_key=abc".into(),
+            premium: false,
+            expires: 0,
+            checked_at: 0,
+            valid: None,
+            traffic_left: None,
+            note: None,
+        });
+        v
+    };
+    let src = SOURCES.iter().find(|(f, _)| *f == "pixeldrain.js").unwrap().1;
+    let dir = tempfile::tempdir().unwrap();
+
+    let http = Fake::default().json(
+        "https://pixeldrain.com/api/user",
+        r#"{"username":"x","subscription":{"id":"prepaid","name":"Prepaid","type":"prepaid","monthly_transfer_cap":0},
+            "monthly_transfer_used":1000,"balance_micro_eur":4250000}"#,
+    );
+    let env = env_with(http);
+    *env.vault.lock().unwrap() = Some(vault(dir.path()));
+    let p = JsPlugin::load("pixeldrain.js", src, env).unwrap().builtin();
+    let s = p.account_blocking("pixeldrain.com").unwrap().unwrap();
+    assert!(s.valid);
+    assert_eq!(s.premium, Some(true));
+    assert_eq!(s.traffic_left, None);
+    assert_eq!(s.message.as_deref(), Some("plano Prepaid, saldo € 4,25"));
+
+    let http = Fake::default().json(
+        "https://pixeldrain.com/api/user",
+        r#"{"subscription":{"id":"","name":"Free","type":"","monthly_transfer_cap":6000},"monthly_transfer_used":1000}"#,
+    );
+    let env = env_with(http);
+    *env.vault.lock().unwrap() = Some(vault(dir.path()));
+    let p = JsPlugin::load("pixeldrain.js", src, env).unwrap().builtin();
+    let s = p.account_blocking("pixeldrain.com").unwrap().unwrap();
+    assert_eq!((s.premium, s.traffic_left), (Some(false), Some(5000)));
+
+    let http = Fake::default().with(
+        "https://pixeldrain.com/api/user",
+        401,
+        &[("content-type", "application/json")],
+        r#"{"success":false,"value":"authentication_required"}"#,
+    );
+    let env = env_with(http);
+    *env.vault.lock().unwrap() = Some(vault(dir.path()));
+    let p = JsPlugin::load("pixeldrain.js", src, env).unwrap().builtin();
+    assert!(!p.account_blocking("pixeldrain.com").unwrap().unwrap().valid);
+}
+
+#[test]
+fn datanodes_sends_page_sitekey_to_captcha_services() {
+    use crate::captcha::{CaptchaSolve, Challenge};
+    use std::sync::{Arc, Mutex};
+    struct Seen(Arc<Mutex<Vec<Challenge>>>);
+    impl CaptchaSolve for Seen {
+        fn solve(&self, challenge: &Challenge) -> Result<String, String> {
+            self.0.lock().unwrap().push(challenge.clone());
+            Ok("tok".into())
+        }
+    }
+    const URL: &str = "https://datanodes.to/abcd1234efgh/video.mkv";
+    let http = Fake::default()
+        .page(URL, 200, r#"<div class="cf-turnstile" data-sitekey="0x4AAAAAAAdnKey_1"></div>"#)
+        .post(
+            "https://datanodes.to/download",
+            200,
+            &[("content-type", "application/json")],
+            r#"{"error":"Please complete the robot check"}"#,
+        );
+    let mut env = env_with(http);
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    Arc::get_mut(&mut env).unwrap().captcha = Some(Arc::new(Seen(seen.clone())));
+    let src = SOURCES.iter().find(|(f, _)| *f == "datanodes.js").unwrap().1;
+    let p = JsPlugin::load("datanodes.js", src, env).unwrap();
+    // O Fake recusa de novo depois do token: o erro vem do site.
+    let e = p.resolve_blocking(&link(URL)).unwrap_err();
+    assert!(e.to_string().contains("robot check"), "{e}");
+    match &seen.lock().unwrap()[0] {
+        Challenge::Turnstile { site_key, page_url, .. } => {
+            assert_eq!(site_key, "0x4AAAAAAAdnKey_1");
+            assert_eq!(page_url, URL);
+        }
+        other => panic!("{other:?}"),
+    }
+}

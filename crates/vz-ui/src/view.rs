@@ -500,6 +500,101 @@ pub fn row(v: &LinkView, pkgs: &[Package], selected: bool) -> LinkRow {
         },
         priority: l.priority as i32,
         selected,
+        header: false,
+    }
+}
+
+/// Linhas da lista agrupadas por pacote, na ordem em que cada pacote aparece
+/// primeiro (a ordem dentro do pacote é mantida). Pacotes com dois links ou
+/// mais ganham uma linha de cabeçalho com id negativo (`-id do pacote`).
+pub fn grouped_rows(
+    views: &[&LinkView],
+    pkgs: &[Package],
+    selected: &std::collections::HashSet<i64>,
+) -> Vec<LinkRow> {
+    let mut order: Vec<PackageId> = Vec::new();
+    let mut groups: std::collections::HashMap<PackageId, Vec<&LinkView>> = Default::default();
+    for v in views {
+        let g = groups.entry(v.link.package).or_default();
+        if g.is_empty() {
+            order.push(v.link.package);
+        }
+        g.push(v);
+    }
+    let mut out = Vec::with_capacity(views.len() + order.len());
+    for id in order {
+        let members = &groups[&id];
+        if members.len() > 1 {
+            out.push(package_row(id, members, pkgs, selected));
+        }
+        out.extend(
+            members
+                .iter()
+                .map(|v| row(v, pkgs, selected.contains(&v.link.id.0))),
+        );
+    }
+    out
+}
+
+/// Cabeçalho do pacote: nome, quantos terminaram, tamanho, progresso somado
+/// e velocidade somada.
+fn package_row(
+    id: PackageId,
+    members: &[&LinkView],
+    pkgs: &[Package],
+    selected: &std::collections::HashSet<i64>,
+) -> LinkRow {
+    let total = members.len();
+    let done = members.iter().filter(|v| v.link.state == LinkState::Finished).count();
+    let failed = members
+        .iter()
+        .filter(|v| matches!(v.link.state, LinkState::Failed { .. }))
+        .count();
+    let active = members.iter().any(|v| v.link.state == LinkState::Downloading);
+    let known = members.iter().all(|v| v.link.size.is_some());
+    let size: u64 = members.iter().filter_map(|v| v.link.size).sum();
+    let got: u64 = members
+        .iter()
+        .map(|v| match (v.link.state == LinkState::Finished, v.link.size) {
+            (true, Some(s)) => s,
+            _ => v.link.done,
+        })
+        .sum();
+    let speed: f64 = members.iter().map(|v| v.speed).sum();
+    let mut status = format!("{done} de {total} concluídos");
+    if failed > 0 {
+        status.push_str(&format!(", {failed} com falha"));
+    }
+    let state = if done == total {
+        "finished"
+    } else if failed > 0 {
+        "failed"
+    } else if active {
+        "downloading"
+    } else {
+        "queued"
+    };
+    LinkRow {
+        id: -(id.0 as i32),
+        name: package_name(pkgs, id).into(),
+        package: "".into(),
+        host: "".into(),
+        state: state.into(),
+        status: status.into(),
+        progress: if known && size > 0 { (got as f64 / size as f64).min(1.0) as f32 } else if done == total { 1.0 } else { 0.0 },
+        known_size: known,
+        sizes: if !known {
+            human_size(got).into()
+        } else if got >= size {
+            human_size(size).into()
+        } else {
+            format!("{} de {}", human_size(got), human_size(size)).into()
+        },
+        speed: if speed > 0.0 { human_speed(speed).into() } else { "".into() },
+        eta: "".into(),
+        priority: 0,
+        selected: members.iter().all(|v| selected.contains(&v.link.id.0)),
+        header: true,
     }
 }
 
@@ -722,5 +817,59 @@ mod tests {
         assert_eq!((h.success_text.as_str(), h.speed.as_str()), ("75%", "—"));
         assert!(h.failed_any && (h.success - 0.75).abs() < 1e-6);
         assert_eq!(totals(0, 0, 0, 0, 0.0).saved_time, "—");
+    }
+
+    #[test]
+    fn rows_grouped_by_package_with_headers() {
+        use vz_engine::vz_core::model::{Link, LinkId, Priority};
+        let link = |id: i64, pkg: i64, state: LinkState, done: u64| LinkView {
+            link: Link {
+                id: LinkId(id),
+                package: PackageId(pkg),
+                url: format!("https://h.com/{id}"),
+                host: "h.com".into(),
+                name: format!("f{id}"),
+                size: Some(100),
+                done,
+                state,
+                priority: Priority::Normal,
+                position: 0,
+                added_at: 0,
+                expected_hash: None,
+                password: None,
+            },
+            speed: if done > 0 && done < 100 { 10.0 } else { 0.0 },
+            eta: None,
+            connections: 0,
+        };
+        let pkg = |id: i64, name: &str| Package {
+            id: PackageId(id),
+            name: name.into(),
+            dest: Default::default(),
+            priority: Priority::Normal,
+            position: 0,
+            added_at: 0,
+            extract: None,
+            password: None,
+        };
+        let views = [
+            link(1, 7, LinkState::Finished, 100),
+            link(2, 9, LinkState::Queued, 0),
+            link(3, 7, LinkState::Downloading, 50),
+        ];
+        let refs: Vec<&LinkView> = views.iter().collect();
+        let pkgs = [pkg(7, "Série"), pkg(9, "Solto")];
+        let selected = [1i64, 3].into_iter().collect();
+        let rows = grouped_rows(&refs, &pkgs, &selected);
+        // Pacote 7 (dois links) ganha cabeçalho e fica junto; o 9, sozinho, não.
+        let ids: Vec<i32> = rows.iter().map(|r| r.id).collect();
+        assert_eq!(ids, vec![-7, 1, 3, 2]);
+        let h = &rows[0];
+        assert!(h.header && h.selected);
+        assert_eq!(h.name, "Série");
+        assert_eq!(h.status, "1 de 2 concluídos");
+        assert_eq!(h.state, "downloading");
+        assert!((h.progress - 0.75).abs() < 1e-6);
+        assert!(!rows[3].header);
     }
 }

@@ -634,6 +634,8 @@ fn wire_callbacks(
         ui.on_row_menu(move |id, action| {
             let Some(ui) = w.upgrade() else { return };
             let id = i64::from(id);
+            // Cabeçalho de pacote: o menu age no pacote inteiro.
+            let package = (id < 0).then_some(PackageId(-id));
             // Juntar: a seleção vai para o pacote da linha clicada, então a
             // seleção não pode ser trocada pela linha.
             if action == "merge" {
@@ -641,20 +643,41 @@ fn wire_callbacks(
                 if ids.is_empty() {
                     return;
                 }
-                let Some(target) = report(&ui, engine.link(LinkId(id))) else { return };
-                ids.retain(|l| l.0 != id);
+                let target = match package {
+                    Some(p) => p,
+                    None => match report(&ui, engine.link(LinkId(id))) {
+                        Some(l) => l.package,
+                        None => return,
+                    },
+                };
+                let views = engine.snapshot().unwrap_or_default();
+                let in_target: HashSet<i64> = views
+                    .iter()
+                    .filter(|v| v.link.package == target)
+                    .map(|v| v.link.id.0)
+                    .collect();
+                ids.retain(|l| !in_target.contains(&l.0));
                 if ids.is_empty() {
                     toast(&ui, "Selecione os links que vão para este pacote e clique com o botão direito num link dele.", false);
                     return;
                 }
-                if report(&ui, engine.merge_into(&ids, target.package)).is_some() {
+                if report(&ui, engine.merge_into(&ids, target)).is_some() {
                     let n = ids.len();
                     toast(&ui, if n == 1 { "1 link juntado ao pacote".to_string() } else { format!("{n} links juntados ao pacote") }, false);
                     refresh(&ui, &engine, &st, &rows);
                 }
                 return;
             }
-            let changed = {
+            let changed = if let Some(p) = package {
+                let members = package_members(&engine, &st, p);
+                let mut s = st.borrow_mut();
+                if members.iter().all(|m| s.selected.contains(m)) {
+                    false
+                } else {
+                    s.selected = members.into_iter().collect();
+                    true
+                }
+            } else {
                 let mut s = st.borrow_mut();
                 if s.selected.contains(&id) {
                     false
@@ -680,7 +703,7 @@ fn wire_callbacks(
                 "pause" => ui.invoke_pause_selected(),
                 "remove" => ui.invoke_remove_selected(),
                 "password" => ui.invoke_password_selected(),
-                "open" => ui.invoke_row_opened(id as i32),
+                "open" => ui.invoke_row_opened(id as i32), // negativo: pasta do pacote
                 "high" | "normal" | "low" => {
                     let p = match action.as_str() {
                         "high" => Priority::High,
@@ -789,6 +812,28 @@ fn wire_callbacks(
         let w = ui.as_weak();
         with!(engine, st, rows);
         ui.on_row_pressed(move |id, add| {
+            // Cabeçalho de pacote: seleciona (ou, com Ctrl, alterna) o pacote inteiro.
+            if id < 0 {
+                let members = package_members(&engine, &st, PackageId(-i64::from(id)));
+                {
+                    let mut s = st.borrow_mut();
+                    let all = members.iter().all(|m| s.selected.contains(m));
+                    if !add {
+                        s.selected.clear();
+                    }
+                    for m in members {
+                        if add && all {
+                            s.selected.remove(&m);
+                        } else {
+                            s.selected.insert(m);
+                        }
+                    }
+                }
+                if let Some(ui) = w.upgrade() {
+                    refresh(&ui, &engine, &st, &rows);
+                }
+                return;
+            }
             {
                 let mut s = st.borrow_mut();
                 let id = id as i64;
@@ -822,7 +867,13 @@ fn wire_callbacks(
     {
         with!(engine);
         ui.on_row_opened(move |id| {
-            if let Ok(Some(path)) = engine.file_path(LinkId(id as i64)) {
+            // Cabeçalho de pacote (id negativo): abre a pasta do pacote.
+            if id < 0 {
+                let pkg = PackageId(-i64::from(id));
+                if let Some(p) = engine.packages().ok().and_then(|ps| ps.into_iter().find(|p| p.id == pkg)) {
+                    open_folder(&p.dest);
+                }
+            } else if let Ok(Some(path)) = engine.file_path(LinkId(id as i64)) {
                 open_in_explorer(&path);
             }
         });
@@ -1386,6 +1437,18 @@ fn watch_clipboard(ui: &AppWindow, engine: &Engine, st: &Rc<RefCell<UiState>>) {
         }
     }
 }
+/// Links visíveis (fila ou coletor, com o filtro atual) de um pacote.
+fn package_members(engine: &Engine, st: &Rc<RefCell<UiState>>, pkg: PackageId) -> Vec<i64> {
+    let visible: HashSet<i64> = st.borrow().visible.iter().copied().collect();
+    engine
+        .snapshot()
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|v| v.link.package == pkg && visible.contains(&v.link.id.0))
+        .map(|v| v.link.id.0)
+        .collect()
+}
+
 /// Copia as URLs dos links selecionados, uma por linha.
 fn copy_links(ui: &AppWindow, engine: &Engine, st: &Rc<RefCell<UiState>>) {
     let ids: HashSet<i64> = st.borrow().selected.clone();
@@ -1506,10 +1569,7 @@ fn refresh(
         .filter(|v| view::matches(v, &packages, &needle))
         .collect();
     s.visible = filtered.iter().map(|v| v.link.id.0).collect();
-    let new_rows: Vec<LinkRow> = filtered
-        .iter()
-        .map(|v| view::row(v, &packages, s.selected.contains(&v.link.id.0)))
-        .collect();
+    let new_rows: Vec<LinkRow> = view::grouped_rows(&filtered, &packages, &s.selected);
     let has_sel = !s.selected.is_empty();
     drop(s);
 

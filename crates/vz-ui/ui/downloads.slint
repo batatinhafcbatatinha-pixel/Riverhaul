@@ -17,6 +17,8 @@ export struct LinkRow {
     eta: string,
     priority: int,
     selected: bool,
+    // linha de cabeçalho do pacote (id = -id do pacote)
+    header: bool,
 }
 
 component Header inherits Rectangle {
@@ -44,8 +46,8 @@ component Row inherits Rectangle {
     // password, copy, open, remove.
     callback menu(string);
 
-    height: Theme.row-h;
-    background: root.item.selected ? Theme.selected : ta.has-hover ? Theme.hover : odd ? Theme.surface-alt : Theme.surface;
+    height: root.item.header ? 34px : Theme.row-h;
+    background: root.item.selected ? Theme.selected : ta.has-hover ? Theme.hover : root.item.header ? Theme.bg : odd ? Theme.surface-alt : Theme.surface;
 
     property <color> state-color: item.state == "finished" ? Theme.ok
         : item.state == "failed" ? Theme.err
@@ -53,7 +55,7 @@ component Row inherits Rectangle {
         : item.state == "downloading" || item.state == "verifying" || item.state == "extracting" ? Theme.accent
         : Theme.muted;
 
-    HorizontalLayout {
+    if !root.item.header: HorizontalLayout {
         padding-left: 16px;
         padding-right: 16px;
         spacing: 16px;
@@ -126,6 +128,58 @@ component Row inherits Rectangle {
             font-size: Theme.fs-small;
             horizontal-alignment: right;
             vertical-alignment: center;
+        }
+    }
+    // Cabeçalho do pacote: nome, quantos terminaram, progresso somado.
+    if root.item.header: HorizontalLayout {
+        padding-left: 16px;
+        padding-right: 16px;
+        spacing: 16px;
+        Text {
+            text: root.item.name;
+            color: Theme.text;
+            font-size: Theme.fs;
+            font-weight: 600;
+            vertical-alignment: center;
+            overflow: elide;
+            horizontal-stretch: 1;
+        }
+        Text {
+            width: 190px;
+            text: root.item.status;
+            color: root.item.state == "failed" ? Theme.err : Theme.muted;
+            font-size: Theme.fs-small;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        HorizontalLayout {
+            width: 200px;
+            spacing: 8px;
+            VerticalLayout {
+                alignment: center;
+                horizontal-stretch: 1;
+                Bar {
+                    value: root.item.progress;
+                    fill: root.item.state == "finished" ? Theme.ok : root.item.state == "failed" ? Theme.err : Theme.accent;
+                }
+            }
+        }
+        Text {
+            width: 84px;
+            text: root.item.speed;
+            color: Theme.text;
+            font-size: Theme.fs-small;
+            horizontal-alignment: right;
+            vertical-alignment: center;
+        }
+        Text {
+            width: 92px;
+            text: root.item.sizes;
+            color: Theme.muted;
+            font-size: Theme.fs-small;
+            horizontal-alignment: right;
+            vertical-alignment: center;
+            overflow: elide;
         }
     }
     // O menu age na seleção se a linha faz parte dela; senão, só na linha.

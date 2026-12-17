@@ -13,6 +13,7 @@
 
 pub mod archive;
 pub mod av;
+pub mod cipher;
 pub mod dupes;
 pub mod hash;
 pub mod policy;

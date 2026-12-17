@@ -4,7 +4,7 @@ Um plugin ensina o Vazão a baixar de um site: recebe o link que você colou
 (`https://site.com/f/abc`) e devolve o endereço que realmente baixa o arquivo.
 Plugins de pasta, galeria ou álbum também podem transformar um link em vários.
 
-Plugins são arquivos JavaScript. Não precisa compilar nada nem reiniciar o
+Para instalar arquivos JavaScript locais, ative **Configurações → Modo desenvolvedor** e reinicie. Depois disso não precisa compilar nem reiniciar o
 programa: salve o arquivo e ele passa a valer na hora.
 
 ## Onde ficam
@@ -15,7 +15,7 @@ programa: salve o arquivo e ele passa a valer na hora.
 | Linux | `~/.config/Vazao/plugins/` |
 | macOS | `~/Library/Application Support/Vazao/plugins/` |
 
-O botão **Configurações → Plugins → Abrir pasta de plugins** abre a pasta certa.
+O botão **Plugins → Abrir pasta de plugins** abre a pasta certa.
 Cada plugin é um arquivo `.js`. Um plugin da pasta com o mesmo `id` de um
 plugin embutido substitui o embutido. Para voltar ao embutido, apague o arquivo.
 
@@ -192,3 +192,85 @@ Os plugins embutidos (`plugins/` no repositório) são bons exemplos:
 `dropbox.js` (só reescreve a URL), `pixeldrain.js` (API JSON, hash e listas),
 `mediafire.js` (página HTML, link embaralhado em base64 e pastas),
 `googledrive.js` (formulário de confirmação) e `wetransfer.js` (POST com token CSRF).
+
+## Downloads cifrados e limites temporários
+
+O plugin `mega.js` aceita links públicos de arquivo, pasta, subpasta e arquivo
+dentro de pasta. No formato antigo, o sufixo `!ID` seleciona uma subpasta e
+`?ID` seleciona um arquivo. Preserve o fragmento após `#` ao colar o link.
+Ele contém a chave. Evite compartilhar registros que incluam a URL completa.
+
+O plugin usa `ctx.crypto.aesDecrypt(modo, chave, dados, iv)` com strings
+binárias, como as devolvidas por `atob`. Para arquivos cifrados, o resultado
+de `resolve` pode incluir `decrypt` com `algo` igual a `aes-128-ctr`, `key`
+e `iv` de 32 dígitos hexadecimais cada e `megaMac` opcional de 16 dígitos
+hexadecimais.
+
+O motor retoma o download cifrado e decifra em um arquivo temporário ao lado
+do original. Reserve espaço para duas cópias. A conferência do MAC ocorre
+antes do hash e do antivírus. Se o MAC falhar, a próxima tentativa baixa o
+arquivo novamente. Em caso de erro de leitura ou gravação, o motor conserva
+os dados cifrados.
+
+Quando o serviço limita a transferência, `ctx.retryLater(segundos, motivo)`
+em `resolve` coloca o link em espera e agenda uma nova tentativa.
+
+Quando o site só oferece o vídeo em streaming (HLS/DASH), `ctx.useYtdlp(motivo)`
+encerra o `resolve` e o Vazão baixa a URL original pelo yt-dlp (instalado sozinho
+no primeiro uso, junto com o FFmpeg).
+
+## Catálogo assinado
+
+Para atualizar pela rede, configure `plugin_feed` com uma URL HTTPS e `plugin_public_key` com a chave pública Ed25519 de 32 bytes em Base64 padrão, ambas na raiz de `config.toml`. Obtenha a chave por um canal confiável. A instalação padrão não define servidor de catálogo.
+
+O servidor entrega um JSON com os campos `payload` e `signature` em Base64. Assine os bytes originais do payload antes de convertê-los em Base64. O conteúdo decodificado é um JSON UTF-8 no formato abaixo, com um módulo JavaScript completo em cada string do vetor.
+
+```json
+{"revision":1,"plugins":[]}
+```
+
+O limite do envelope é 8 MiB, com até 500 módulos e IDs distintos. A revisão é inteira, positiva e crescente. O Vazão confere a assinatura antes de compilar os módulos. Se algum falhar ou se a revisão regredir, o conjunto ativo é preservado. O cache `plugins.signed.json` é validado em cada inicialização. Arquivos locais habilitados têm precedência sobre o catálogo e o catálogo tem precedência sobre os embutidos.
+
+O utilitário `jd-port` gera a chave e monta o envelope:
+
+```powershell
+target\debug\jd-port.exe catalog-key
+# guarde VAZAO_CATALOG_KEY e copie plugin_public_key para config.toml
+$env:VAZAO_CATALOG_KEY = "<semente de 32 bytes em hexadecimal ou Base64>"
+target\debug\jd-port.exe catalog 1 .\plugins .\catalogo.json
+```
+
+Os módulos `.js` da pasta entram em ordem de nome no vetor `plugins`. Sirva o JSON resultante em `plugin_feed` por HTTPS.
+
+## Contas e captcha
+
+`ctx.account` é nulo quando não existe sessão válida para o domínio. Em plugins JavaScript embutidos pode conter `domain` e `premium`. O cliente HTTP aplica cookies da sessão a HTTPS no domínio cadastrado. Plugins assinados e locais não recebem os cookies do cofre.
+
+Quando uma página exige intervenção manual, `ctx.captcha.request()` em `resolve` interrompe a resolução e libera o worker. A tela Contas lista os pedidos. O usuário pode concluir o desafio e fornecer uma URL HTTPS direta ou repetir a resolução.
+
+Com um desafio, `ctx.captcha.request(desafio)` tenta, nesta ordem: o OCR local (captchas de imagem), o navegador interno (captchas de site) e o serviço externo escolhido pelo usuário (2Captcha, Anti-Captcha ou CapSolver). Devolve o texto ou token como string. Se nada resolver, lança o mesmo `VzCaptcha` do pedido manual. `ctx.captcha.solve(desafio)` não cai no fluxo manual: devolve o erro do resolvedor para o plugin.
+
+```js
+const token = ctx.captcha.request({
+  type: "image", image: "data:image/png;base64,...",
+  uppercase: true, max_length: 6
+});
+ctx.captcha.request({ type: "recaptcha_v2", site_key: "chave", page_url: link.url });
+```
+
+Formatos aceitos: `image` (`image` em Base64 ou data URL; opcionais `case_sensitive`, `numeric`, `uppercase`, `min_length`, `max_length`), `recaptcha_v2`, `hcaptcha` e `turnstile` (`page_url`; `site_key` é exigida só pelos serviços externos; `link` opcional). As chaves dos fornecedores ficam no cofre, nunca no arquivo do plugin.
+
+### Navegador interno
+
+Captchas de site (Turnstile, reCAPTCHA, hCaptcha) são abertos num WebView2 numa janela fora da tela, sem nada aparecer para o usuário. O próprio widget roda como num navegador comum; na maioria das vezes o Turnstile passa sem clique. Se o widget pedir interação, o prazo de 60 s esgota e o Vazão passa para o serviço externo ou para a janela manual. Uma janela abre por vez. O usuário pode desligar isso em Configurações → CAPTCHA.
+
+O token vale uma vez só. Se a própria página usa o token assim que ele chega (um `callback` que já pede o link), informe em `link` uma expressão regular do link final. Nesse modo o navegador deixa o site seguir o próprio fluxo e devolve, em vez do token, um objeto `{ url, headers }`: o primeiro link da página que casar (ou o download que a página iniciar), com o user-agent e os cookies da sessão do navegador. Os serviços externos continuam devolvendo o token, então trate os dois casos:
+
+```js
+const got = ctx.captcha.request({
+  type: "turnstile", site_key: "0x4AAA...", page_url: pageUrl,
+  link: "^https://exemplo\\.com/download/",
+});
+if (typeof got === "object") return { url: got.url, headers: got.headers };
+// senão é o token: envie como o site faz
+```

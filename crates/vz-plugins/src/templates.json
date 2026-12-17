@@ -1,0 +1,21 @@
+[
+ ["github","GitHub","github.com","github"],
+ ["gitlab","GitLab","gitlab.com","gitlab"],
+ ["gnome","GNOME","gitlab.gnome.org","gitlab"],
+ ["kde","KDE Invent","invent.kde.org","gitlab"],
+ ["freedesktop","freedesktop.org","gitlab.freedesktop.org","gitlab"],
+ ["salsa","Debian Salsa","salsa.debian.org","gitlab"],
+ ["framagit","Framagit","framagit.org","gitlab"],
+ ["gitlabinria","Inria GitLab","gitlab.inria.fr","gitlab"],
+ ["archlinux","Arch Linux","gitlab.archlinux.org","gitlab"],
+ ["videolan","VideoLAN","code.videolan.org","gitlab"],
+ ["winehq","WineHQ","gitlab.winehq.org","gitlab"],
+ ["codeberg","Codeberg","codeberg.org","forgejo"],
+ ["gitea","Gitea","gitea.com","forgejo"],
+ ["forgejo","Forgejo","code.forgejo.org","forgejo"],
+ ["bitbucket","Bitbucket","bitbucket.org","bitbucket"],
+ ["huggingface","Hugging Face","huggingface.co","huggingface"],
+ ["arxiv","arXiv","arxiv.org","arxiv"],
+ ["pastebin","Pastebin","pastebin.com","pastebin"],
+ ["zenodo","Zenodo","zenodo.org","zenodo"]
+]

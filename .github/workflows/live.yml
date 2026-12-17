@@ -1,0 +1,36 @@
+name: Verificação dos plugins públicos
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "23 7 * * 1"
+permissions:
+  contents: read
+jobs:
+  public-links:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo test -p vz-plugins builtin::tests::live -- --ignored --nocapture
+        env:
+          VAZAO_LIVE_GITHUB: https://github.com/rust-lang/rust/blob/master/README.md
+          VAZAO_LIVE_GITLAB: https://gitlab.com/gitlab-org/gitlab/-/blob/master/README.md
+          VAZAO_LIVE_GITLABINRIA: https://gitlab.inria.fr/ipscale/wireless-testbed/-/blob/master/README.md
+          VAZAO_LIVE_ARCHLINUX: https://gitlab.archlinux.org/archlinux/packaging/packages/pacman/-/blob/main/PKGBUILD
+          VAZAO_LIVE_KDE: https://invent.kde.org/plasma/plasma-workspace/-/blob/master/README.md
+          VAZAO_LIVE_FREEDESKTOP: https://gitlab.freedesktop.org/mesa/mesa/-/blob/main/README.rst
+          VAZAO_LIVE_SALSA: https://salsa.debian.org/debian/apt/-/blob/main/README.md
+          VAZAO_LIVE_FRAMAGIT: https://framagit.org/framasoft/framaspace/commons/-/blob/main/README.md
+          VAZAO_LIVE_VIDEOLAN: https://code.videolan.org/videolan/vlc/-/blob/master/README.md
+          VAZAO_LIVE_WINEHQ: https://gitlab.winehq.org/wine/wine/-/blob/master/README.md
+          VAZAO_LIVE_CODEBERG: https://codeberg.org/forgejo/forgejo/src/branch/forgejo/README.md
+          VAZAO_LIVE_GITEA: https://gitea.com/gitea/act_runner/src/branch/main/README.md
+          VAZAO_LIVE_FORGEJO: https://code.forgejo.org/forgejo/runner/src/branch/main/README.md
+          VAZAO_LIVE_BITBUCKET: https://bitbucket.org/chromiumembedded/cef/src/master/README.md
+          VAZAO_LIVE_HUGGINGFACE: https://huggingface.co/google-bert/bert-base-uncased/blob/main/config.json
+          VAZAO_LIVE_ARXIV: https://arxiv.org/abs/1706.03762
+          VAZAO_LIVE_PASTEBIN: https://pastebin.com/An349B2R
+          VAZAO_LIVE_ZENODO: https://zenodo.org/records/25309664/files/README.md
+          VAZAO_LIVE_INTERNETARCHIVE: https://archive.org/download/testmp3testfile/mpthreetest.mp3

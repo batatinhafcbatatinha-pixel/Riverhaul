@@ -11,6 +11,7 @@ name = "vazao"
 path = "src/main.rs"
 
 [dependencies]
+vz-api = { path = "../vz-api" }
 arboard = { version = "3", default-features = false }
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 fs2 = "0.4"
@@ -22,3 +23,15 @@ vz-engine = { path = "../vz-engine" }
 
 [build-dependencies]
 slint-build = "1.19"
+
+[target.'cfg(windows)'.dependencies]
+tempfile.workspace=true
+url="2"
+regex.workspace = true
+serde_json.workspace = true
+zeroize="1"
+wry = "0.54"
+tao = "0.34"
+
+[dev-dependencies]
+png="0.18"

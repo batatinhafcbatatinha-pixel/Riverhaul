@@ -7,6 +7,10 @@ license.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+ring="0.17"
+tempfile.workspace=true
+vz-vault = { path = "../vz-vault" }
+aes = "0.8"
 base64 = "0.22"
 arc-swap = "1"
 async-trait = "0.1"

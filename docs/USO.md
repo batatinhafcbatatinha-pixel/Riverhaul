@@ -1,0 +1,100 @@
+# Vazão no Windows
+
+## Primeira execução
+
+Compile com `cargo build --workspace`. Abra `target\debug\vazao.exe`. Os dados ficam em `%APPDATA%\Vazao`. Para testar com um perfil separado, defina `VAZAO_DATA_DIR` antes de iniciar o programa e a CLI.
+
+A pasta de dados inclui `config.toml`, `vazao.db`, a pasta `plugins`, a pasta `ocr` com os modelos de OCR baixados, o cofre `vault.bin` após salvar segredos e `api.token` quando a API estiver ativa. Não publique essa pasta. O SQLite contém as URLs completas, inclusive os fragmentos dos links do MEGA. O cofre protege senhas, sessões e chaves de serviços de captcha. A fila, o histórico e o índice de busca ficam no SQLite.
+
+## Coletor e plugins
+
+Em **Adicionar**, cole URLs ou importe texto UTF-8 de arquivos TXT e crawljob. O importador lê URLs e o campo `packageName`. Também é possível importar arquivos `.dlc` (.txt, .crawljob e .dlc aparecem no seletor). O DLC é descriptografado localmente depois de trocar a chave final no serviço do JDownloader; os pacotes e URLs são adicionados à lista. Um único pacote preenche o campo de nome automaticamente. Arquivos com vários pacotes têm as URLs juntadas na mesma lista e entram como um pacote só; ajuste o nome antes de confirmar. Revise a lista antes de confirmar. A senha e a preferência de extração são aplicadas ao pacote antes do início da transferência.
+
+A tela **Plugins** mostra o catálogo, a origem e a versão de cada plugin. Pesquise por nome ou domínio. Para usar plugins locais sem assinatura, ative **Configurações → Modo desenvolvedor** e reinicie. **Recarregar** relê os arquivos locais nesse modo. O monitor também aplica edições automaticamente. Instale apenas plugins de confiança. Os arquivos locais podem substituir os embutidos e recebem os links e as senhas de pacote.
+
+O catálogo inicial contém 31 módulos JavaScript e 19 configurações nativas em `crates/vz-plugins/src/templates.json`. A escolha das configurações usa famílias de URLs compatíveis. A lista não representa uma classificação de popularidade. Os modelos de repositório tratam arquivos públicos individuais.
+
+## Contas e captchas
+
+Em **Contas**, use **Desbloquear** com a senha mestra ou deixe em branco para o perfil do Windows. A primeira gravação define o método. A senha mestra usa Argon2id. O método do Windows protege a chave via DPAPI. O conteúdo é cifrado com XChaCha20-Poly1305. Guarde uma cópia da senha mestra. O aplicativo não tem recuperação de senha.
+
+Ao abrir um banco antigo com o cofre disponível, o Vazão migra senhas de pacotes para o cofre e deixa referências no SQLite. A migração não apaga cópias antigas do banco, backups ou dados residuais do WAL.
+
+No Windows, digite o domínio de um plugin embutido e use **Entrar**. A janela WebView2 tem perfil temporário. Faça login no próprio site e feche a janela. Confirme se deseja guardar a sessão daquele domínio. Outra opção é informar manualmente cookies no formato `nome=valor; outro=valor`. A validade manual usa o fim da data em UTC. A opção premium informa a modalidade ao plugin. O site decide se a sessão tem acesso.
+
+A sessão é usada em HTTPS pelo plugin JavaScript embutido do domínio correspondente. Um plugin local que substitui o embutido não recebe os cookies do cofre. A validade automática do login e a franquia de tráfego dependem do host e ainda não são consultadas.
+
+AkiraBox, DataNodes e VikingFile podem solicitar captcha. O link aguarda sem ocupar uma vaga de download. Em **Contas**, abra o site e resolva o desafio. No Windows, confirme a transferência que a janela interceptar. Também é possível colar o HTTPS direto ou tentar novamente. Links vinculados à sessão do navegador podem expirar.
+
+Em **Configurações → Captcha** há duas opções automáticas, sempre antes da resolução manual. **OCR local** lê captchas de imagem no próprio PC com o motor `ocrs`; na primeira utilização baixa dois modelos ONNX (~12 MB) para `%APPDATA%\Vazao\ocr`. Também é possível escolher um **serviço externo** (2Captcha, Anti-Captcha ou CapSolver): a chave da API é salva no cofre e usada só quando o plugin informa um desafio de imagem ou token. Se o OCR errar, o serviço falhar ou não houver resolvedor configurado, o link volta a aguardar o captcha manual. Plugins que chamam `ctx.captcha.request(desafio)` aproveitam os resolvedores automáticos; os que apenas detectam que o site pediu captcha, sem extrair a imagem ou o token (AkiraBox e DataNodes), continuam no fluxo manual. O VikingFile já extrai o token do Turnstile.
+
+## Extração e vídeo
+
+Instale o 7-Zip com `7z.exe` no PATH. A extração começa quando todos os links do pacote terminam. A opção do pacote prevalece sobre a global. O número zero de extrações simultâneas ativa a admissão por CPU e RAM livres. No modo fixo, escolha de 1 a 16. Para manter os originais, deixe a opção de apagar desligada. As opções de lixeira e exclusão incluem volumes contíguos identificados no próprio pacote. O programa verifica o espaço disponível antes de extrair e a cada 200 ms durante a extração. Se o espaço cair abaixo da margem configurada, ele interrompe o 7-Zip, descarta a saída temporária e mantém os originais.
+
+A extração tenta a senha do pacote e depois as senhas cadastradas em **Contas**. Uma pasta temporária recebe o conteúdo. Se o Defender estiver ativado, o programa só libera os arquivos extraídos após uma resposta limpa. A pasta de saída termina em ` - extraído`. Se ela já existir, a extração para sem sobrescrever o conteúdo.
+
+Para vídeo, instale yt-dlp e FFmpeg no PATH ou use **Instalar ou atualizar** nas configurações do Windows x64. O atualizador usa publicações de `yt-dlp/yt-dlp` e `BtbN/FFmpeg-Builds`, verifica tamanho e SHA-256 disponíveis na API do GitHub e instala em `media-tools`. O hash vem da mesma origem do arquivo. O botão requer 7-Zip.
+
+Salve a altura máxima, o contêiner, o codec e os idiomas. Use `pt` para legendas em português. O aplicativo usa a predefinição nos domínios listados em `crates/vz-engine/src/video.rs` quando não existe plugin dedicado. Use **Vídeo** em **Adicionar links** para escolher um formato específico para os pacotes adicionados. As legendas podem ser embutidas ou gravadas em SRT separado, quando disponíveis. Uma transferência do yt-dlp pausada reinicia ao continuar.
+
+## API e CLI
+
+Ligue **API local** e reinicie o programa. O padrão é `127.0.0.1:9765`. A CLI lê a porta e o token do mesmo perfil. Exemplo em PowerShell com o desktop aberto
+
+```powershell
+.\target\debug\vz.exe plugins
+.\target\debug\vz.exe add https://github.com/rust-lang/rust/blob/master/README.md
+.\target\debug\vz.exe downloads
+.\target\debug\vz.exe search README
+.\target\debug\vz.exe start 1
+.\target\debug\vz.exe pause 1
+.\target\debug\vz.exe order remaining_asc
+.\target\debug\vz.exe stats
+```
+
+Substitua 1 pelo ID retornado. A API exige `Authorization: Bearer <token>`. Consulte [OpenAPI](openapi.json). O WebSocket `/events` envia objetos JSON. Ao receber `resync`, consulte `/downloads` de novo.
+
+O Click'n'Load usa outra porta local, 9666. Aceita `/jdcheck.js`, `/flash/add` e `/flash/addcrypted2` com chave hexadecimal literal. O programa pede confirmação e nunca executa o JavaScript recebido. Para desligar, desmarque a opção e reinicie.
+
+## Celular
+
+O cliente móvel é uma página responsiva servida pelo próprio Vazão. O serviço remoto fica desligado enquanto `remote_bind` estiver ausente. Para habilitar, coloque um certificado TLS confiável pelo celular em `remote.crt` e a chave privada em `remote.key`, ambos PEM na pasta de dados. Use um certificado válido para o endereço de acesso. Exemplo de campos na raiz de `config.toml`
+
+```toml
+remote_bind = "192.168.1.10:9766"
+remote_origin = "https://vazao.example.org:9766"
+```
+
+Use o IP da interface local e um nome que aponte para ela. Reinicie, abra **Contas**, clique em **Parear celular** e leia o QR em até dois minutos. Cada código vale uma vez. A autorização do navegador dura na aba. Reiniciar o desktop invalida as sessões móveis. O botão **Desconectar** limpa a sessão da aba. Não compartilhe capturas do QR.
+
+## Busca e estatísticas
+
+**Estatísticas** mostra bytes de hoje, dos últimos sete dias e do mês, velocidade média por host, conclusões, falhas e economia com duplicados. A estimativa de tempo compara transferências segmentadas com amostras anteriores de uma conexão no mesmo host. Sem base de comparação, a economia não é contabilizada. Falhas e economias começam a ser registradas a partir da migração.
+
+A busca FTS5 usa prefixos de palavras, com até 500 resultados na fila e no histórico. Há filtros de falha, data e tamanho. O histórico registra os downloads concluídos. Um download ainda na fila pode constar também no histórico.
+
+## Porte e testes
+
+```powershell
+.\target\debug\jd-port.exe inventory .\fontes-java > inventario.jsonl
+.\target\debug\jd-port.exe convert .\fontes-java\Exemplo.java > rascunho.js
+cargo fmt --all --check
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace
+```
+
+O inventário usa tree-sitter-java e identifica candidatos a domínio e expressão regular, classe-base e métodos de limite. A conversão gera um rascunho com marcadores `TODO(port)`. Revise o código e os créditos antes de instalá-lo. O teste externo usa variáveis `VAZAO_LIVE_<ID>` com URLs públicas, para os plugins JavaScript e para as configurações nativas. O workflow semanal cobre GitHub, GitLab, GitLab Inria, Arch Linux, KDE Invent, freedesktop.org, Debian Salsa, Framagit, VideoLAN, WineHQ, Codeberg, Gitea, Forgejo, Bitbucket, Hugging Face, arXiv, Pastebin, Zenodo e Internet Archive. Os demais hosts dependem de links públicos informados na hora (por exemplo `VAZAO_LIVE_MEGA`, `VAZAO_LIVE_PIXELDRAIN`, `VAZAO_LIVE_GOFILE`) porque os arquivos de teste expiram.
+
+```powershell
+$env:VAZAO_LIVE_GITHUB = "https://github.com/rust-lang/rust/blob/master/README.md"
+cargo test -p vz-plugins builtin::tests::live -- --ignored --nocapture
+```
+
+Os testes de extração, mídia e TLS usam, respectivamente, 7-Zip e WinRAR, yt-dlp com FFmpeg e FFprobe, e OpenSSL. Eles retornam sem executar a parte externa quando os utilitários não estão instalados.
+
+Para publicar um catálogo assinado, gere uma chave com `jd-port catalog-key`, guarde a semente exibida e assine os módulos JavaScript com `jd-port catalog REVISAO PASTA_DE_PLUGINS saida.json` usando a variável `VAZAO_CATALOG_KEY`. A chave pública exibida vai para `plugin_public_key`; o JSON assinado deve ser servido em `plugin_feed`.
+
+## Pendências do roadmap
+
+Ainda faltam a validação pública dos hosts restantes e da popularidade dos 50 primeiros, a publicação de um catálogo oficial assinado (a ferramenta de assinatura já existe, mas não há servidor padrão), a confirmação de saldo e assinatura pelos sites e o uso de disco na admissão dos workers automáticos de extração (a extração em si já monitora o espaço a cada 200 ms). O plugin VikingFile extrai o desafio Turnstile para OCR/serviços; AkiraBox e DataNodes ainda só detectam captcha e caem na janela manual. O cliente móvel precisa de validação em aparelhos físicos.

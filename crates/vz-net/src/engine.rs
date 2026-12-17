@@ -80,6 +80,7 @@ pub struct Progress {
     done: AtomicU64,
     size: AtomicU64,
     connections: AtomicUsize,
+    peak_connections: AtomicUsize,
     resumable: AtomicBool,
 }
 
@@ -89,12 +90,21 @@ impl Default for Progress {
             done: AtomicU64::new(0),
             size: AtomicU64::new(u64::MAX),
             connections: AtomicUsize::new(0),
+            peak_connections: AtomicUsize::new(0),
             resumable: AtomicBool::new(false),
         }
     }
 }
 
 impl Progress {
+    pub fn peak_connections(&self) -> usize {
+        self.peak_connections.load(Ordering::Relaxed)
+    }
+    pub fn external_progress(&self, bytes: u64, total: Option<u64>) {
+        self.done.store(bytes, Ordering::Relaxed);
+        self.size
+            .store(total.unwrap_or(u64::MAX), Ordering::Relaxed);
+    }
     pub fn done(&self) -> u64 {
         self.done.load(Ordering::Relaxed)
     }
@@ -351,6 +361,7 @@ impl Downloader {
         progress.done.store(0, Ordering::Relaxed);
         progress.resumable.store(false, Ordering::Relaxed);
         progress.connections.store(1, Ordering::Relaxed);
+        progress.peak_connections.fetch_max(1, Ordering::Relaxed);
         let limiters = self.limiters(task);
         let mut rx = ctl.subscribe();
         let mut file = tokio::fs::File::create(&part).await?;
@@ -520,6 +531,9 @@ impl Downloader {
             sh.progress
                 .connections
                 .store(t.busy_count(), Ordering::Relaxed);
+            sh.progress
+                .peak_connections
+                .fetch_max(t.busy_count(), Ordering::Relaxed);
         };
         fill(&mut set, target);
 

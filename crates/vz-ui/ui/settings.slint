@@ -14,6 +14,15 @@ export struct Settings {
     autostart: bool,
     watch-clipboard: bool,
     extract: bool,
+    api-enabled: bool,
+    developer-mode:bool,
+    video-height:int,
+    video-container:int,
+    video-codec:int,
+    video-audio:string,
+    video-subtitles:string,
+    video-srt:bool,
+    click-n-load: bool,
     verify-hash: bool,
     defender: bool,
     // índice em ["Manter os dois", "Apagar o novo", "Criar hardlink"]
@@ -24,6 +33,19 @@ export struct Settings {
     dns-fallback: bool,
     notify-finished: bool,
     notify-failed: bool,
+    workers:int,
+    archive-action:int,
+    quiet:bool,
+    notify-file:bool,
+    notify-space:bool,
+    notify-captcha:bool,
+    notify-account:bool,
+    // índice em ["Nenhum", "2Captcha", "Anti-Captcha", "CapSolver"]
+    captcha-provider: int,
+    captcha-ocr: bool,
+    captcha-browser: bool,
+    captcha-key: string,
+    captcha-key-set: bool,
 }
 
 export struct PluginRow {
@@ -50,13 +72,21 @@ component Section inherits VerticalLayout {
 }
 
 export component SettingsPage inherits Rectangle {
+    in property <bool> plugins-only;
+    changed plugins-only => { filter.text = ""; }
+    pure callback matches(string,string)->bool;
     in-out property <Settings> s;
     in property <string> saved-note;
     in property <[PluginRow]> plugins;
     in property <[string]> plugin-errors;
     in property <string> plugins-dir;
     callback open-plugins();
+    callback reload-plugins();
+    callback update-media();
+    in property <bool> updating;
     callback pick-folder();
+    callback save-captcha-key(int, string);
+    callback clear-captcha-key(int);
     callback save(Settings);
 
     background: Theme.surface;
@@ -69,14 +99,15 @@ export component SettingsPage inherits Rectangle {
             alignment: start;
 
             HorizontalLayout {
-                Text { text: "Configurações"; color: Theme.text; font-size: Theme.fs-title; font-weight: 600; vertical-alignment: center; }
+                Text { text: root.plugins-only ? "Plugins" : "Configurações"; color: Theme.text; font-size: Theme.fs-title; font-weight: 600; vertical-alignment: center; }
                 Rectangle { horizontal-stretch: 1; }
                 Text { text: root.saved-note; color: Theme.ok; font-size: Theme.fs-small; vertical-alignment: center; }
                 Rectangle { width: 12px; }
-                ToolButton { text: "Salvar"; primary: true; clicked => { root.save(root.s); } }
+                if !root.plugins-only: ToolButton { text: "Salvar"; primary: true; clicked => { root.save(root.s); } }
             }
+            filter := LineEdit {placeholder-text:root.plugins-only?"Pesquisar plugins e domínios":"Pesquisar configurações"; }
 
-            Section {
+            if !root.plugins-only && root.matches(filter.text,"downloads pasta destino paralelo conexões velocidade coletar capturar links área transferência"): Section {
                 title: "DOWNLOADS";
                 FormRow {
                     label: "Pasta de destino";
@@ -126,7 +157,7 @@ export component SettingsPage inherits Rectangle {
                 }
             }
 
-            Section {
+            if !root.plugins-only && root.matches(filter.text,"depois do download hash defender duplicados idêntico extração extrair compactado vídeo codec idioma legendas api click load"): Section {
                 title: "DEPOIS DO DOWNLOAD";
                 FormRow {
                     label: "Conferir hash";
@@ -155,10 +186,119 @@ export component SettingsPage inherits Rectangle {
                     hint: "zip, 7z e rar, inclusive em partes.";
                     Toggle { y: (parent.height - self.height) / 2; checked <=> root.s.extract; }
                 }
+                FormRow {
+                    label:"Extrações simultâneas";
+                    hint:"Zero ajusta a quantidade conforme CPU e memória livres.";
+                    SpinBox {minimum:0; maximum:16; value <=> root.s.workers;}
+                }
+                FormRow {
+                    label:"Compactado após extrair";
+                    hint:"Aplica aos volumes do pacote após a extração bem-sucedida.";
+                    ComboBox {width:180px;model:["Manter","Mover para lixeira","Apagar"]; current-index <=> root.s.archive-action;}
+                }
+                FormRow {
+                    label: "Vídeo • altura máxima";
+                    hint: "Predefinição para yt-dlp e FFmpeg.";
+                    SpinBox { minimum:144; maximum:4320; value <=> root.s.video-height; }
+                }
+                FormRow {
+                    label:"yt-dlp e FFmpeg";
+                    hint:"Baixa as versões para Windows x64 e confere o SHA-256. Requer 7-Zip.";
+                    Button {text:root.updating?"Atualizando…":"Instalar ou atualizar"; enabled:!root.updating; clicked=>{root.update-media();}}
+                }
+                FormRow {
+                    label: "Contêiner e codec";
+                    HorizontalLayout {
+                        spacing:8px;
+                        ComboBox { width:110px; model:["MP4","MKV","WebM"]; current-index <=> root.s.video-container; }
+                        ComboBox { width:140px; model:["Automático","H.264","H.265","VP9","AV1"]; current-index <=> root.s.video-codec; }
+                    }
+                }
+                FormRow {
+                    label: "Idioma do áudio e das legendas";
+                    hint: "Exemplo pt ou en. Deixe a legenda vazia para desativar.";
+                    HorizontalLayout {
+                        spacing:8px;
+                        LineEdit { width:110px; placeholder-text:"Áudio"; text <=> root.s.video-audio; }
+                        LineEdit { width:140px; placeholder-text:"Legenda"; text <=> root.s.video-subtitles; }
+                    }
+                }
+                FormRow {
+                    label:"Salvar legenda em arquivo SRT separado";
+                    Toggle { y:(parent.height - self.height)/2; checked <=> root.s.video-srt; }
+                }
+                FormRow {
+                    label: "API local";
+                    hint: "Acesso por token. Reinicie o Vazão após alterar.";
+                    Toggle { y: (parent.height - self.height) / 2; checked <=> root.s.api-enabled; }
+                }
+                FormRow {
+                    label: "Click'n'Load";
+                    hint: "Receber links na porta 9666 após reiniciar.";
+                    Toggle { y: (parent.height - self.height) / 2; checked <=> root.s.click-n-load; }
+                }
             }
 
-            Section {
+            if !root.plugins-only && root.matches(filter.text,"captcha ocr 2captcha anticaptcha capsolver imagem desafio turnstile navegador"): Section {
+                title: "CAPTCHA";
+                FormRow {
+                    label: "OCR local";
+                    hint: "Lê captchas de imagem no próprio PC, sem enviar a imagem para fora. Na primeira vez baixa dois modelos (~12 MB).";
+                    Toggle { y: (parent.height - self.height) / 2; checked <=> root.s.captcha-ocr; }
+                }
+                Divider { }
+                FormRow {
+                    label: "Navegador interno";
+                    hint: "Resolve Turnstile, reCAPTCHA e hCaptcha abrindo a página num navegador escondido. Na maioria das vezes passa sem clique; se não passar, usa o serviço externo ou pede ajuda.";
+                    Toggle { y: (parent.height - self.height) / 2; checked <=> root.s.captcha-browser; }
+                }
+                Divider { }
+                FormRow {
+                    label: "Serviço externo";
+                    hint: "Resolve o desafio informado pelo plugin quando o OCR não serve. A chave fica no cofre criptografado.";
+                    ComboBox {
+                        width: 180px;
+                        model: ["Nenhum", "2Captcha", "Anti-Captcha", "CapSolver"];
+                        current-index <=> root.s.captcha-provider;
+                    }
+                }
+                if root.s.captcha-provider > 0: VerticalLayout {
+                    spacing: 6px;
+                    padding-bottom: 12px;
+                    HorizontalLayout {
+                        spacing: 6px;
+                        LineEdit {
+                            width: 320px;
+                            placeholder-text: "Chave da API";
+                            input-type: InputType.password;
+                            text <=> root.s.captcha-key;
+                        }
+                        Button {
+                            text: "Salvar chave";
+                            enabled: root.s.captcha-key != "";
+                            clicked => { root.save-captcha-key(root.s.captcha-provider, root.s.captcha-key); }
+                        }
+                        Button {
+                            text: "Remover";
+                            enabled: root.s.captcha-key-set;
+                            clicked => { root.clear-captcha-key(root.s.captcha-provider); }
+                        }
+                    }
+                    Text {
+                        text: root.s.captcha-key-set ? "Chave salva no cofre." : "Nenhuma chave salva para este serviço.";
+                        color: Theme.muted;
+                        font-size: Theme.fs-small;
+                    }
+                }
+            }
+
+            if !root.plugins-only && root.matches(filter.text,"proteção executáveis domínios bloqueados dns seguro plugins desenvolvedor"): Section {
                 title: "PROTEÇÃO";
+                FormRow {
+                    label:"Modo desenvolvedor";
+                    hint:"Permite plugins locais sem assinatura. Reinicie após alterar.";
+                    Toggle { y:(parent.height - self.height)/2; checked <=> root.s.developer-mode; }
+                }
                 FormRow {
                     label: "Avisar sobre executáveis";
                     hint: "Ao adicionar .exe, .msi, .bat, .ps1 e outros que rodam ao abrir.";
@@ -178,14 +318,14 @@ export component SettingsPage inherits Rectangle {
                 }
             }
 
-            Section {
+            if root.plugins-only: Section {
                 title: "PLUGINS";
                 HorizontalLayout {
                     padding-top: 4px;
                     padding-bottom: 8px;
                     spacing: 12px;
                     Text {
-                        text: "Plugins da pasta valem na hora, sem reiniciar, e substituem um embutido com o mesmo id. Veja docs/PLUGINS.md.";
+                        text: "O modo desenvolvedor ativa a recarga automática dos plugins locais. Consulte docs/PLUGINS.md.";
                         color: Theme.muted;
                         font-size: Theme.fs-small;
                         wrap: word-wrap;
@@ -193,6 +333,7 @@ export component SettingsPage inherits Rectangle {
                         vertical-alignment: center;
                     }
                     Button { text: "Abrir pasta de plugins"; clicked => { root.open-plugins(); } }
+                    Button { text:"Recarregar"; clicked => { root.reload-plugins(); } }
                 }
                 for e in root.plugin-errors: Rectangle {
                     height: err-text.preferred-height + 12px;
@@ -206,6 +347,7 @@ export component SettingsPage inherits Rectangle {
                     }
                 }
                 for p[i] in root.plugins: VerticalLayout {
+                    visible: root.matches(filter.text,p.name+" "+p.domains);
                     if i > 0: Divider { }
                     HorizontalLayout {
                         padding-top: 8px;
@@ -219,16 +361,36 @@ export component SettingsPage inherits Rectangle {
                 }
             }
 
-            Section {
+            if !root.plugins-only && root.matches(filter.text,"avisos notificações aparência tema conta captcha disco falhar concluído não perturbe"): Section {
                 title: "AVISOS E APARÊNCIA";
                 FormRow {
-                    label: "Avisar quando terminar";
+                    label: "Pacote concluído";
                     Toggle { y: (parent.height - self.height) / 2; checked <=> root.s.notify-finished; }
                 }
                 Divider { }
                 FormRow {
                     label: "Avisar quando falhar";
                     Toggle { y: (parent.height - self.height) / 2; checked <=> root.s.notify-failed; }
+                }
+                FormRow {
+                    label:"Não perturbe";
+                    Toggle { y: (parent.height - self.height) / 2; checked <=> root.s.quiet; }
+                }
+                FormRow {
+                    label:"Arquivo concluído";
+                    Toggle { y: (parent.height - self.height) / 2; checked <=> root.s.notify-file; }
+                }
+                FormRow {
+                    label:"Disco quase cheio";
+                    Toggle { y: (parent.height - self.height) / 2; checked <=> root.s.notify-space; }
+                }
+                FormRow {
+                    label:"Captcha pendente";
+                    Toggle { y: (parent.height - self.height) / 2; checked <=> root.s.notify-captcha; }
+                }
+                FormRow {
+                    label:"Conta expirada";
+                    Toggle { y: (parent.height - self.height) / 2; checked <=> root.s.notify-account; }
                 }
                 Divider { }
                 FormRow {

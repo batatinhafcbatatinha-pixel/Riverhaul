@@ -14,10 +14,12 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
+mod signed;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Source {
     Builtin,
+    Signed,
     File(PathBuf),
 }
 
@@ -71,6 +73,7 @@ struct Entry {
 pub struct Registry {
     env: Arc<Env>,
     builtin: Vec<Entry>,
+    signed: Mutex<(u64, Vec<Entry>)>,
     /// Última versão boa de cada arquivo da pasta do usuário.
     files: Mutex<BTreeMap<PathBuf, Arc<JsPlugin>>>,
     errors: Mutex<BTreeMap<PathBuf, String>>,
@@ -80,7 +83,9 @@ pub struct Registry {
 impl Registry {
     /// Com os plugins embutidos.
     pub fn new(env: Arc<Env>) -> Self {
-        Self::with_builtins(env, crate::builtin::SOURCES)
+        let mut reg = Self::with_builtins(env, crate::builtin::SOURCES);
+        crate::templates::register(&mut reg);
+        reg
     }
 
     /// `builtins`: `(nome do arquivo, código)`. Um embutido quebrado é bug
@@ -91,7 +96,7 @@ impl Registry {
         for (file, src) in builtins {
             match JsPlugin::load(file, src, env.clone()) {
                 Ok(p) => builtin.push(Entry {
-                    plugin: Arc::new(p),
+                    plugin: Arc::new(p.builtin()),
                     source: Source::Builtin,
                 }),
                 Err(e) => {
@@ -102,6 +107,7 @@ impl Registry {
         let r = Self {
             env,
             builtin,
+            signed: Default::default(),
             files: Mutex::default(),
             errors: Mutex::new(errors),
             active: ArcSwap::from_pointee(Vec::new()),
@@ -244,7 +250,8 @@ impl Registry {
                 source: Source::File(path.clone()),
             })
             .collect();
-        for b in &self.builtin {
+        let signed = self.signed.lock().unwrap();
+        for b in signed.1.iter().chain(&self.builtin) {
             if !list
                 .iter()
                 .any(|e| e.plugin.manifest().id == b.plugin.manifest().id)

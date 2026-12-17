@@ -1,0 +1,25 @@
+[package]
+name = "vz-api"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+tokio-rustls={version="0.26",default-features=false,features=["ring","tls12"]}
+hyper-util={version="0.1",features=["server-auto","tokio","service"]}
+qrcode={version="0.14",default-features=false}
+base64="0.22"
+regex.workspace=true
+vz-engine = { path = "../vz-engine" }
+axum = { version = "0.7", features = ["ws"] }
+tokio = { version = "1", features = ["full"] }
+serde.workspace = true
+serde_json.workspace = true
+rand = "0.8"
+reqwest = { version = "0.12", default-features = false, features = ["json"] }
+url = "2"
+
+[dev-dependencies]
+tokio-tungstenite="0.24"
+futures-util="0.3"
+tempfile.workspace = true

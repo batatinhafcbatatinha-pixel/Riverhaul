@@ -136,6 +136,16 @@ impl LinkState {
     }
 }
 
+/// Cifra de um arquivo que chega criptografado (MEGA): AES-128-CTR com o
+/// contador começando em `iv`. `mega_mac`: MAC do MEGA (8 bytes), conferido
+/// enquanto o arquivo é decifrado.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Cipher {
+    pub key: [u8; 16],
+    pub iv: [u8; 16],
+    pub mega_mac: Option<[u8; 8]>,
+}
+
 /// Hash informado pela fonte ou calculado.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Checksum {
@@ -199,6 +209,7 @@ pub struct Package {
     /// Extrair ao terminar (None = seguir configuração global).
     pub extract: Option<bool>,
     /// Senha do pacote: link protegido por senha ou arquivo compactado com senha.
+    #[serde(default, skip_serializing)]
     pub password: Option<String>,
 }
 

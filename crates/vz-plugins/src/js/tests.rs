@@ -6,6 +6,8 @@ use std::collections::HashMap;
 #[derive(Default)]
 pub(crate) struct Fake {
     pub pages: HashMap<String, Response>,
+    /// Respostas específicas para POST na mesma URL (ex.: captcha do Turnstile).
+    pub posts: HashMap<String, Response>,
     pub seen: Arc<Mutex<Vec<Request>>>,
 }
 
@@ -58,19 +60,43 @@ impl Fake {
         );
         self
     }
+
+    /// Resposta só para POST na URL (GET continua usando `pages`).
+    pub fn post(mut self, url: &str, status: u16, headers: &[(&str, &str)], body: &str) -> Self {
+        self.posts.insert(
+            url.to_string(),
+            Response {
+                status,
+                url: url.to_string(),
+                headers: headers
+                    .iter()
+                    .map(|(k, v)| (k.to_string(), v.to_string()))
+                    .collect(),
+                body: body.to_string(),
+            },
+        );
+        self
+    }
 }
 
 impl Http for Fake {
     fn session(&self) -> Box<dyn Session> {
         struct S {
             pages: HashMap<String, Response>,
+            posts: HashMap<String, Response>,
             seen: Arc<Mutex<Vec<Request>>>,
         }
         impl Session for S {
             fn send(&mut self, req: Request) -> Result<Response, String> {
                 self.seen.lock().unwrap().push(req.clone());
-                self.pages
-                    .get(&req.url)
+                let reply = if req.method == "POST" {
+                    self.posts
+                        .get(&req.url)
+                        .or_else(|| self.pages.get(&req.url))
+                } else {
+                    self.pages.get(&req.url)
+                };
+                reply
                     .cloned()
                     .ok_or_else(|| format!("sem página para {}", req.url))
             }
@@ -80,6 +106,7 @@ impl Http for Fake {
         }
         Box::new(S {
             pages: self.pages.clone(),
+            posts: self.posts.clone(),
             seen: self.seen.clone(),
         })
     }
@@ -118,6 +145,144 @@ fn run(body: &str, http: Fake, url: &str) -> Result<Resolved, PluginError> {
     let src = format!("{HEAD}{body}");
     let p = JsPlugin::load("t.js", &src, env_with(http)).unwrap();
     p.resolve_blocking(&link(url))
+}
+
+#[test]
+fn captcha_returns_control_to_scheduler() {
+    let r = run(
+        "export async function resolve(link,ctx){ctx.captcha.request()}",
+        Fake::default(),
+        "https://t.com/page",
+    );
+    assert_eq!(r.unwrap_err(), PluginError::Captcha);
+}
+
+struct TestCaptcha {
+    answer: Result<String, String>,
+    seen: Arc<Mutex<Vec<crate::captcha::Challenge>>>,
+}
+
+impl crate::captcha::CaptchaSolve for TestCaptcha {
+    fn solve(&self, challenge: &crate::captcha::Challenge) -> Result<String, String> {
+        self.seen.lock().unwrap().push(challenge.clone());
+        self.answer.clone()
+    }
+}
+
+fn run_with_captcha(
+    body: &str,
+    answer: Result<String, String>,
+) -> (
+    Result<Resolved, PluginError>,
+    Arc<Mutex<Vec<crate::captcha::Challenge>>>,
+) {
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let mut env = Env::new(Arc::new(Fake::default()), Arc::new(Storage::in_memory()));
+    env.log = Arc::new(|_, _| {});
+    env.limits.time = Duration::from_secs(2);
+    env.captcha = Some(Arc::new(TestCaptcha {
+        answer,
+        seen: seen.clone(),
+    }));
+    let src = format!("{HEAD}{body}");
+    let p = JsPlugin::load("t.js", &src, Arc::new(env)).unwrap();
+    (p.resolve_blocking(&link("https://t.com/a")), seen)
+}
+
+#[test]
+fn captcha_automatic_solver_returns_token_or_falls_back_to_manual() {
+    let (r, seen) = run_with_captcha(
+        r#"export async function resolve(link, ctx) {
+            const token = ctx.captcha.request({type:"image", image:"data:image/png;base64,QUJD", uppercase:true, max_length:6});
+            return "https://t.com/" + token;
+        }"#,
+        Ok("AB12".into()),
+    );
+    assert_eq!(r.unwrap().url, "https://t.com/AB12");
+    let seen = seen.lock().unwrap();
+    assert_eq!(seen.len(), 1);
+    match &seen[0] {
+        crate::captcha::Challenge::Image {
+            image,
+            uppercase,
+            max_length,
+            ..
+        } => {
+            assert_eq!(image, "data:image/png;base64,QUJD");
+            assert_eq!(*uppercase, Some(true));
+            assert_eq!(*max_length, Some(6));
+        }
+        other => panic!("{other:?}"),
+    }
+
+    // Sem resposta do resolvedor, o link fica esperando a janela manual.
+    let (r, seen) = run_with_captcha(
+        r#"export async function resolve(link, ctx) {
+            ctx.captcha.request({type:"recaptcha_v2", site_key:"k", page_url:"https://t.com"});
+        }"#,
+        Err("sem chave".into()),
+    );
+    assert_eq!(r.unwrap_err(), PluginError::Captcha);
+    assert!(matches!(
+        seen.lock().unwrap()[0],
+        crate::captcha::Challenge::RecaptchaV2 { .. }
+    ));
+
+    // Sem resolvedor configurado, também cai no manual.
+    let r = run(
+        r#"export async function resolve(link, ctx) {
+            ctx.captcha.request({type:"turnstile", site_key:"k", page_url:"https://t.com"});
+        }"#,
+        Fake::default(),
+        "https://t.com/a",
+    );
+    assert_eq!(r.unwrap_err(), PluginError::Captcha);
+}
+
+#[test]
+fn captcha_solve_reports_provider_errors() {
+    let (r, _) = run_with_captcha(
+        r#"export async function resolve(link, ctx) {
+            return "https://t.com/" + ctx.captcha.solve({type:"image", image:"QUJD"});
+        }"#,
+        Err("chave inválida".into()),
+    );
+    assert!(
+        matches!(&r, Err(PluginError::Failed(m)) if m.contains("chave inválida")),
+        "{r:?}"
+    );
+    let (r, _) = run_with_captcha(
+        r#"export async function resolve(link, ctx) {
+            ctx.captcha.solve({type:"image"});
+        }"#,
+        Ok("x".into()),
+    );
+    assert!(
+        matches!(&r, Err(PluginError::Failed(m)) if m.contains("desafio de captcha")),
+        "{r:?}"
+    );
+}
+
+#[test]
+fn account_is_scoped_to_builtin_domain() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut v = vz_vault::Vault::open(dir.path(), Some("teste")).unwrap();
+    v.data.accounts.push(vz_vault::Account {
+        domain: "t.com".into(),
+        cookie: "sid=secret".into(),
+        premium: true,
+        expires: 0,
+    });
+    let env = env_with(Fake::default());
+    *env.vault.lock().unwrap() = Some(v);
+    let src=format!("{HEAD} export async function resolve(link,ctx){{return ctx.account?.premium ? 'https://t.com/vip' : 'https://t.com/free'}}");
+    let plugin = JsPlugin::load("t.js", &src, env).unwrap();
+    let check = |p: &JsPlugin, url: &str| p.resolve_blocking(&link(url)).unwrap().url;
+    assert_eq!(check(&plugin, "https://t.com/a"), "https://t.com/free");
+    let builtin = plugin.builtin();
+    assert_eq!(check(&builtin, "https://t.com/a"), "https://t.com/vip");
+    assert_eq!(check(&builtin, "https://other.com/a"), "https://t.com/free");
+    assert_eq!(check(&builtin, "http://t.com/a"), "https://t.com/free");
 }
 
 #[test]
@@ -433,6 +598,30 @@ fn need_password_is_its_own_error() {
     )
     .unwrap_err();
     assert_eq!(e, PluginError::NeedsPassword("este link pede senha".into()));
+}
+
+#[test]
+fn retry_later_and_ytdlp_are_their_own_errors() {
+    let e = run(
+        r#"export async function resolve(link, ctx) { ctx.retryLater(90, "limite"); }"#,
+        Fake::default(),
+        "https://t.com/a",
+    )
+    .unwrap_err();
+    assert_eq!(
+        e,
+        PluginError::RetryLater {
+            seconds: 90,
+            message: "limite".into()
+        }
+    );
+    let e = run(
+        r#"export async function resolve(link, ctx) { ctx.useYtdlp("só HLS"); }"#,
+        Fake::default(),
+        "https://t.com/a",
+    )
+    .unwrap_err();
+    assert_eq!(e, PluginError::UseYtdlp("só HLS".into()));
 }
 
 #[test]

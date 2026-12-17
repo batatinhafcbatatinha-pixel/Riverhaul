@@ -6,8 +6,11 @@
 //! na thread principal e lê o estado a cada 500 ms (barato: SQLite em WAL).
 //! Eventos urgentes (avisos, falhas) chegam pelo barramento e viram toasts.
 
+mod browser_solver;
 mod notify;
 mod view;
+#[cfg(windows)]
+mod web_login;
 
 use slint::{ComponentHandle, Model, ModelRc, SharedString, Timer, TimerMode, VecModel};
 use std::cell::RefCell;
@@ -16,7 +19,9 @@ use std::path::Path;
 use std::rc::Rc;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
-use vz_engine::vz_core::config::{Connections, DuplicateAction, Theme as ThemeMode};
+use vz_engine::vz_core::config::{
+    CaptchaProvider, Connections, DuplicateAction, Theme as ThemeMode,
+};
 use vz_engine::vz_core::events::{Event, NoticeLevel};
 use vz_engine::vz_core::model::{LinkId, LinkState, PackageId};
 use vz_engine::vz_core::order::SortKey;
@@ -68,10 +73,18 @@ fn main() {
             }
         }
     };
+    // Captchas de site: navegador interno fora da tela antes do manual.
+    engine.set_browser_captcha(std::sync::Arc::new(browser_solver::solve));
 
     // Assina antes de adicionar os links da linha de comando: um aviso
     // (ex.: falta de espaço) pode sair antes de a janela existir.
     let events = engine.subscribe();
+    {
+        let _guard = rt.enter();
+        vz_api::start(engine.clone(), &dir, |count, host| {
+            rfd::MessageDialog::new().set_title("Click'n'Load").set_description(format!("Adicionar {count} link(s)? Primeiro domínio: {host}. Se o início automático estiver ativo, o download começará agora.")).set_buttons(rfd::MessageButtons::YesNo).show()==rfd::MessageDialogResult::Yes
+        });
+    }
 
     // `vazao.exe <links…>`: adiciona e inicia (atalhos, "abrir com", scripts).
     let arg_urls = view::extract_urls(&std::env::args().skip(1).collect::<Vec<_>>().join(" "));
@@ -82,6 +95,292 @@ fn main() {
     }
 
     let ui = AppWindow::new().expect("criar janela");
+    {
+        let w = ui.as_weak();
+        let handle = rt.handle().clone();
+        ui.on_probe(move || {
+            let Some(ui) = w.upgrade() else { return };
+            let links = view::extract_urls(&ui.get_add_text());
+            let [url] = links.as_slice() else {
+                toast(&ui, "Informe um único vídeo para listar as faixas.", true);
+                return;
+            };
+            if ui.get_probing() {
+                return;
+            }
+            ui.set_probing(true);
+            let url = url.clone();
+            let w = w.clone();
+            handle.spawn(async move {
+                let result = vz_engine::audio_tracks(&url).await;
+                let _ = w.upgrade_in_event_loop(move |ui| {
+                    ui.set_probing(false);
+                    if view::extract_urls(&ui.get_add_text()) != [url] {
+                        return;
+                    }
+                    match result {
+                        Ok(items) => {
+                            let mut tracks = vec![SharedString::from("Automático")];
+                            tracks.extend(items.into_iter().map(SharedString::from));
+                            ui.set_tracks(ModelRc::new(VecModel::from(tracks)));
+                        }
+                        Err(e) => toast(&ui, e, true),
+                    }
+                });
+            });
+        });
+    }
+    {
+        let w = ui.as_weak();
+        let handle = rt.handle().clone();
+        ui.on_update_media(move || {
+            let Some(ui) = w.upgrade() else { return };
+            if ui.get_updating() {
+                return;
+            }
+            ui.set_updating(true);
+            let w = w.clone();
+            handle.spawn(async move {
+                let result = vz_engine::media_tools::update()
+                    .await
+                    .map_err(|e| e.to_string());
+                let _ = w.upgrade_in_event_loop(move |ui| {
+                    ui.set_updating(false);
+                    match result {
+                        Ok(()) => toast(&ui, "yt-dlp e FFmpeg atualizados", false),
+                        Err(e) => toast(&ui, format!("Falha na atualização: {e}"), true),
+                    }
+                });
+            });
+        });
+    }
+    {
+        let w = ui.as_weak();
+        let handle = rt.handle().clone();
+        ui.on_import_links(move || {
+            let Some(ui) = w.upgrade() else { return };
+            let Some(path) = rfd::FileDialog::new()
+                .add_filter("Listas e DLC", &["txt", "crawljob", "dlc"])
+                .pick_file()
+            else {
+                return;
+            };
+            if path
+                .extension()
+                .and_then(|e| e.to_str())
+                .is_some_and(|e| e.eq_ignore_ascii_case("dlc"))
+            {
+                let Ok(data) = std::fs::read(&path) else {
+                    toast(&ui, "Não foi possível ler o arquivo DLC.", true);
+                    return;
+                };
+                let w = w.clone();
+                handle.spawn(async move {
+                    let result = vz_engine::dlc::import(&data).await;
+                    let _ = w.upgrade_in_event_loop(move |ui| match result {
+                        Ok(content) => {
+                            let mut text = ui.get_add_text().to_string();
+                            for url in content.urls() {
+                                text.push('\n');
+                                text.push_str(&url);
+                            }
+                            let urls = view::extract_urls(&text);
+                            ui.set_add_count(urls.len() as i32);
+                            ui.set_add_text(urls.join("\n").into());
+                            let packages = content.packages.len();
+                            if packages == 1 {
+                                if let Some(name) = content.packages[0]
+                                    .name
+                                    .as_deref()
+                                    .map(str::trim)
+                                    .filter(|n| !n.is_empty())
+                                {
+                                    ui.set_add_package(name.into());
+                                }
+                            }
+                            let msg = if packages == 1 {
+                                "1 pacote importado do DLC".to_string()
+                            } else {
+                                format!("{packages} pacotes importados do DLC")
+                            };
+                            toast(&ui, msg, false);
+                        }
+                        Err(e) => toast(&ui, format!("DLC: {e}"), true),
+                    });
+                });
+                return;
+            }
+            let Ok(data) = std::fs::read_to_string(path) else {
+                toast(&ui, "Não foi possível ler o arquivo de texto.", true);
+                return;
+            };
+            let mut text = ui.get_add_text().to_string();
+            for line in data.lines() {
+                if let Some(label) = line.strip_prefix("packageName=") {
+                    ui.set_add_package(label.trim().into());
+                }
+                if !line.trim_start().starts_with('#') {
+                    text.push('\n');
+                    text.push_str(line);
+                }
+            }
+            let urls = view::extract_urls(&text);
+            ui.set_add_count(urls.len() as i32);
+            ui.set_add_text(urls.join("\n").into());
+        });
+    }
+    #[cfg(windows)]
+    web_login::wire(&ui, &engine);
+    ui.on_matches_settings(|needle, options| {
+        options
+            .to_lowercase()
+            .contains(&needle.trim().to_lowercase())
+    });
+    {
+        let e = engine.clone();
+        let w = ui.as_weak();
+        ui.on_captcha_continue(move |url| {
+            if let (Some(ui), Some(l)) = (w.upgrade(), first_captcha(&e)) {
+                report(&ui, e.resume_captcha(l.id, url.trim()));
+            }
+        });
+        #[cfg(not(windows))]
+        let e = engine.clone();
+        #[cfg(not(windows))]
+        ui.on_captcha_open(move || {
+            if let Some(l) = first_captcha(&e) {
+                if l.url.starts_with("https://") || l.url.starts_with("http://") {
+                    open_folder(Path::new(&l.url));
+                }
+            }
+        });
+    }
+    {
+        let _guard = rt.enter();
+        match vz_api::mobile::start(engine.clone(), &dir) {
+            Ok(Some(pair)) => {
+                ui.set_mobile_enabled(true);
+                let w = ui.as_weak();
+                ui.on_pair_mobile(move || {
+                    if let (Some(ui), Some((n, rgb))) = (w.upgrade(), pair.qr()) {
+                        let pixels = slint::SharedPixelBuffer::<slint::Rgb8Pixel>::clone_from_slice(
+                            &rgb, n, n,
+                        );
+                        ui.set_pairing_code(slint::Image::from_rgb8(pixels));
+                    }
+                });
+            }
+            Err(e) => toast(&ui, format!("Acesso móvel desativado: {e}"), true),
+            Ok(None) => {}
+        }
+    }
+    ui.set_account_list(engine.accounts().join("\n").into());
+    {
+        let w = ui.as_weak();
+        let e = engine.clone();
+        let dir = dir.clone();
+        ui.on_unlock_vault(move |pass| {
+            if let Some(ui) = w.upgrade() {
+                match e.unlock(&dir, Some(pass.as_str())) {
+                    Ok(()) => {
+                        ui.set_account_list(e.accounts().join("\n").into());
+                        let keys = e.captcha_keys();
+                        let cfg = e.config();
+                        let mut s = ui.get_settings();
+                        s.captcha_key_set = cfg
+                            .captcha_provider
+                            .id()
+                            .is_some_and(|id| keys.iter().any(|k| k == id));
+                        ui.set_settings(s);
+                        toast(&ui, "Cofre desbloqueado", false)
+                    }
+                    Err(err) => toast(&ui, err.to_string(), true),
+                }
+            }
+        });
+    }
+    {
+        let w = ui.as_weak();
+        let e = engine.clone();
+        ui.on_save_account(move |domain, secret, premium, validity| {
+            if let Some(ui) = w.upgrade() {
+                let expires =
+                    if validity.trim().is_empty() || secret.is_empty() || domain.is_empty() {
+                        0
+                    } else {
+                        let Ok(date) =
+                            chrono::NaiveDate::parse_from_str(validity.trim(), "%Y-%m-%d")
+                        else {
+                            toast(&ui, "Use AAAA-MM-DD para a validade", true);
+                            return;
+                        };
+                        date.and_hms_opt(23, 59, 59).unwrap().and_utc().timestamp()
+                    };
+                match e.save_account(&domain, &secret, premium, expires) {
+                    Ok(()) => {
+                        ui.set_account_list(e.accounts().join("\n").into());
+                        toast(&ui, "Cofre atualizado", false)
+                    }
+                    Err(err) => toast(&ui, err.to_string(), true),
+                }
+            }
+        });
+    }
+    {
+        let w = ui.as_weak();
+        let e = engine.clone();
+        ui.on_save_captcha_key(move |provider, key| {
+            if let Some(ui) = w.upgrade() {
+                let p = CaptchaProvider::from_index(provider.max(0) as usize);
+                let Some(id) = p.id() else {
+                    toast(&ui, "Escolha um serviço de captcha.", true);
+                    return;
+                };
+                if key.trim().is_empty() {
+                    toast(&ui, "Digite a chave da API.", true);
+                    return;
+                }
+                match e.save_captcha_key(id, key.as_str()) {
+                    Ok(()) => {
+                        let mut s = ui.get_settings();
+                        s.captcha_key = "".into();
+                        s.captcha_key_set = e.captcha_keys().iter().any(|k| k == id);
+                        ui.set_settings(s);
+                        toast(&ui, "Chave salva no cofre", false)
+                    }
+                    Err(err) => toast(&ui, err.to_string(), true),
+                }
+            }
+        });
+    }
+    {
+        let w = ui.as_weak();
+        let e = engine.clone();
+        ui.on_clear_captcha_key(move |provider| {
+            if let Some(ui) = w.upgrade() {
+                let p = CaptchaProvider::from_index(provider.max(0) as usize);
+                let Some(id) = p.id() else { return };
+                match e.save_captcha_key(id, "") {
+                    Ok(()) => {
+                        let mut s = ui.get_settings();
+                        s.captcha_key_set = false;
+                        ui.set_settings(s);
+                        toast(&ui, "Chave removida do cofre", false)
+                    }
+                    Err(err) => toast(&ui, err.to_string(), true),
+                }
+            }
+        });
+    }
+    {
+        let w = ui.as_weak();
+        let e = engine.clone();
+        ui.on_history_search(move |q| {
+            if let Some(ui) = w.upgrade() {
+                show_history(&ui, &e, &q)
+            }
+        });
+    }
     let st = Rc::new(RefCell::new(UiState::default()));
     let rows: Rc<VecModel<LinkRow>> = Rc::new(VecModel::default());
     ui.set_rows(ModelRc::from(rows.clone()));
@@ -98,7 +397,7 @@ fn main() {
             .position(|k| *k == cfg.sort)
             .unwrap_or(0) as i32,
     );
-    ui.set_settings(view::settings_from(&cfg));
+    ui.set_settings(view::settings_from_with_keys(&cfg, &engine.captcha_keys()));
     ui.invoke_apply_theme(theme_index(cfg.theme));
 
     let space: SpacePending = Arc::default();
@@ -107,6 +406,11 @@ fn main() {
     wire_space_dialog(&ui, &engine, &space);
     wire_password_dialog(&ui, &engine, &st, &passwords);
     show_plugins(&ui, &engine);
+    {
+        let engine = engine.clone();
+        let path = dir.join("plugins");
+        ui.on_reload_plugins(move || engine.reload_plugins(&path));
+    }
     {
         let dir = dir.join("plugins");
         ui.on_open_plugins(move || {
@@ -188,6 +492,10 @@ fn wire_callbacks(
         ui.on_add_open(move || {
             if let Some(ui) = w.upgrade() {
                 ui.set_add_text("".into());
+                ui.set_add_extract(0);
+                ui.set_custom_video(false);
+                ui.set_add_video(ui.get_settings());
+                ui.set_add_password("".into());
                 ui.set_add_package("".into());
                 ui.set_add_count(0);
                 ui.set_add_start(true);
@@ -211,18 +519,40 @@ fn wire_callbacks(
             let urls = view::extract_urls(&ui.get_add_text());
             let pkg = ui.get_add_package().trim().to_string();
             let pkg = (!pkg.is_empty()).then_some(pkg);
+            let video = ui.get_custom_video().then(|| {
+                let s = ui.get_add_video();
+                vz_engine::vz_core::config::VideoPreset {
+                    height: s.video_height as u16,
+                    codec: s.video_codec as u8,
+                    container: s.video_container as u8,
+                    audio: s
+                        .video_audio
+                        .trim()
+                        .split(" · ")
+                        .next()
+                        .unwrap_or_default()
+                        .into(),
+                    subtitles: s.video_subtitles.trim().into(),
+                    srt: s.video_srt,
+                }
+            });
             if let Some(r) = report(
                 &ui,
-                engine.add_links(&urls, pkg.as_deref(), ui.get_add_start()),
+                engine.add_configured(
+                    &urls,
+                    pkg.as_deref(),
+                    ui.get_add_start(),
+                    match ui.get_add_extract() {
+                        1 => Some(true),
+                        2 => Some(false),
+                        _ => None,
+                    },
+                    Some(&ui.get_add_password()),
+                    video.as_ref(),
+                ),
             ) {
                 ui.set_show_add(false);
-                let pw = ui.get_add_password().trim().to_string();
-                if !pw.is_empty() {
-                    for (p, _) in &r.packages {
-                        report(&ui, engine.set_package_password(*p, Some(&pw)));
-                    }
-                    ui.set_add_password("".into());
-                }
+                ui.set_add_password("".into());
                 let to = if ui.get_add_start() || engine.config().autostart {
                     "a fila"
                 } else {
@@ -247,6 +577,10 @@ fn wire_callbacks(
                 return;
             }
             ui.set_add_text(urls.join("\n").into());
+            ui.set_add_extract(0);
+            ui.set_custom_video(false);
+            ui.set_add_video(ui.get_settings());
+            ui.set_add_password("".into());
             ui.set_add_count(urls.len() as i32);
             ui.set_add_package("".into());
             ui.set_add_start(true);
@@ -313,6 +647,9 @@ fn wire_callbacks(
         ui.on_page_changed(move || {
             st.borrow_mut().selected.clear();
             if let Some(ui) = w.upgrade() {
+                if ui.get_page() == 3 {
+                    show_history(&ui, &engine, "");
+                }
                 refresh(&ui, &engine, &st, &rows);
             }
         });
@@ -449,6 +786,15 @@ fn wire_callbacks(
                 c.autostart = s.autostart;
                 c.watch_clipboard = s.watch_clipboard;
                 c.extract = s.extract;
+                c.api_enabled = s.api_enabled;
+                c.developer_mode = s.developer_mode;
+                c.video_height = s.video_height.clamp(144, 4320) as u16;
+                c.video_codec = s.video_codec as u8;
+                c.video_container = s.video_container as u8;
+                c.video_audio = s.video_audio.trim().to_string();
+                c.video_subtitles = s.video_subtitles.trim().to_string();
+                c.video_srt = s.video_srt;
+                c.click_n_load = s.click_n_load;
                 c.verify_hash = s.verify_hash;
                 c.defender_scan = s.defender;
                 c.duplicates = match s.duplicates {
@@ -461,10 +807,32 @@ fn wire_callbacks(
                 c.dns_fallback = s.dns_fallback;
                 c.notify_finished = s.notify_finished;
                 c.notify_failed = s.notify_failed;
+                c.quiet = s.quiet;
+                c.notify_file = s.notify_file;
+                c.notify_captcha = s.notify_captcha;
+                c.notify_space = s.notify_space;
+                c.notify_account = s.notify_account;
+                c.captcha_provider =
+                    CaptchaProvider::from_index(s.captcha_provider.max(0) as usize);
+                c.captcha_ocr = s.captcha_ocr;
+                c.captcha_browser = s.captcha_browser;
+                c.delete_archives_after_extract = s.archive_action == 2;
+                c.trash_archives_after_extract = s.archive_action == 1;
+                if s.workers > 0 {
+                    c.extract_workers = vz_engine::vz_core::config::ExtractWorkers::Fixed(
+                        s.workers.clamp(1, 255) as u8,
+                    )
+                } else if matches!(
+                    c.extract_workers,
+                    vz_engine::vz_core::config::ExtractWorkers::Fixed(_)
+                ) {
+                    c.extract_workers =
+                        vz_engine::vz_core::config::Config::default().extract_workers
+                }
             });
             if report(&ui, r).is_some() {
                 let cfg = engine.config();
-                ui.set_settings(view::settings_from(&cfg));
+                ui.set_settings(view::settings_from_with_keys(&cfg, &engine.captcha_keys()));
                 ui.invoke_apply_theme(theme_index(cfg.theme));
                 ui.set_saved_note("Salvo".into());
                 let w2 = ui.as_weak();
@@ -732,7 +1100,12 @@ fn forward_events(
             };
             let cfg = engine.config();
             let msg = match ev {
-                Event::Notice { level, text } => Some((text, level != NoticeLevel::Info)),
+                Event::Notice { level, text } => {
+                    if text.starts_with("Conta expirada em ") && cfg.notify_account && !cfg.quiet {
+                        notify::show("Conta expirada", &text)
+                    }
+                    Some((text, level != NoticeLevel::Info))
+                }
                 Event::PluginsChanged {
                     loaded,
                     removed,
@@ -748,6 +1121,12 @@ fn forward_events(
                     view::plugins_message(&loaded, &removed, &errors)
                 }
                 Event::NoSpace { link, need, free } => {
+                    if cfg.notify_space && !cfg.quiet {
+                        notify::show(
+                            "Disco quase cheio",
+                            "Confira o espaço disponível antes de continuar.",
+                        )
+                    }
                     let n = {
                         let mut p = space.lock().unwrap();
                         if !p.contains(&link) {
@@ -798,20 +1177,38 @@ fn forward_events(
                     state: LinkState::Failed { reason },
                 } => {
                     let name = engine.link(link).map(|l| l.name).unwrap_or_default();
-                    if cfg.notify_failed {
+                    if cfg.notify_failed && !cfg.quiet {
                         notify::show("Download falhou", &format!("{name}\n{reason}"));
                     }
                     Some((format!("{name}: {reason}"), true))
                 }
+                Event::StateChanged {
+                    link,
+                    state: LinkState::Finished,
+                } if cfg.notify_file && !cfg.quiet => {
+                    if let Ok(l) = engine.link(link) {
+                        notify::show("Download concluído", &l.name)
+                    }
+                    None
+                }
+                Event::StateChanged {
+                    link,
+                    state: LinkState::Waiting { reason },
+                } if reason == "Captcha pendente" && cfg.notify_captcha && !cfg.quiet => {
+                    if let Ok(l) = engine.link(link) {
+                        notify::show("Captcha pendente", &l.host)
+                    }
+                    None
+                }
                 Event::PackageFinished { package } => {
-                    if cfg.notify_finished {
+                    if cfg.notify_finished && !cfg.quiet {
                         let name = engine
                             .packages()
                             .ok()
                             .and_then(|ps| ps.into_iter().find(|p| p.id == package))
                             .map(|p| p.name)
                             .unwrap_or_default();
-                        notify::show("Download concluído", &name);
+                        notify::show("Pacote concluído", &name);
                     }
                     None
                 }
@@ -873,6 +1270,51 @@ fn watch_clipboard(ui: &AppWindow, engine: &Engine, st: &Rc<RefCell<UiState>>) {
         }
     }
 }
+fn show_history(ui: &AppWindow, engine: &Engine, q: &str) {
+    let lines = if q.trim().is_empty() {
+        engine.statistics().and_then(|rows| {
+            let [day,week,month]=engine.totals()?.map(|n|n as f64/1048576.);
+            let saved=engine.savings()? as f64/1048576.;
+            let seconds=engine.seconds_saved()?;let heading=format!("Hoje {day:.1} MiB     •     Últimos 7 dias {week:.1} MiB     •     Mês {month:.1} MiB\nDuplicados removidos ou substituídos por hardlink {saved:.1} MiB • Economia estimada por segmentação {seconds:.0} s\n");
+            Ok(std::iter::once(heading).chain(rows.into_iter()
+                .map(|row| {
+                    let bar="▰".repeat((row.success_percent/10.).round() as usize);
+                    format!(
+                        "{}    ·    {} concluídos    ·    {} falhas    ·    {:.2} MiB    ·    {:.2} MiB/s    ·    {:.0}% {bar}",
+                        row.host,row.completed,row.failed,row.bytes as f64 / 1048576.,
+                        row.bps / 1048576.,row.success_percent
+                    )
+                })
+                ).collect::<Vec<_>>())
+        })
+    } else {
+        engine.search(q).map(|rows| {
+            rows.into_iter()
+                .map(|(id, name, host, state)| {
+                    format!(
+                        "{}    ·    {name}    ·    {host}    ·    {state}",
+                        if id < 0 { "Histórico" } else { "Fila" }
+                    )
+                })
+                .collect::<Vec<_>>()
+        })
+    };
+    let result = match lines {
+        Ok(v) if v.is_empty() => "Nenhum registro encontrado.".into(),
+        Ok(v) => v.join("\n"),
+        Err(e) => e.to_string(),
+    };
+    ui.set_history_text(result.into());
+}
+
+fn first_captcha(engine: &Engine) -> Option<vz_engine::vz_core::model::Link> {
+    engine
+        .snapshot()
+        .ok()?
+        .into_iter()
+        .map(|v| v.link)
+        .find(|l| matches!(&l.state,LinkState::Waiting{reason} if reason=="Captcha pendente"))
+}
 fn refresh(
     ui: &AppWindow,
     engine: &Engine,
@@ -882,6 +1324,20 @@ fn refresh(
     let Some(views) = report(ui, engine.snapshot()) else {
         return;
     };
+    let mut pending = views
+        .iter()
+        .filter(
+            |v| matches!(&v.link.state,LinkState::Waiting{reason} if reason=="Captcha pendente"),
+        )
+        .peekable();
+    ui.set_captcha_host(
+        pending
+            .peek()
+            .map(|v| v.link.host.as_str())
+            .unwrap_or("")
+            .into(),
+    );
+    ui.set_captchas(pending.count() as i32);
     let packages = engine.packages().unwrap_or_default();
     let forecast = engine.forecast().unwrap_or_default();
     let cfg = engine.config();
@@ -957,3 +1413,6 @@ fn refresh(
     };
     ui.set_title_text(title.into());
 }
+
+#[cfg(test)]
+mod render_tests;

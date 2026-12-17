@@ -7,9 +7,10 @@ license.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+vz-vault={path="../vz-vault"}
 dirs.workspace = true
 regex.workspace = true
-rusqlite.workspace = true
+rusqlite = { workspace=true,features=["functions"] }
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true

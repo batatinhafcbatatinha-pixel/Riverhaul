@@ -9,6 +9,7 @@
 //! thread de bloqueio), então `await ctx.http.get(…)` funciona e o plugin
 //! pode ser escrito com `async`/`await` normalmente.
 
+use crate::captcha::{CaptchaSolve, Challenge};
 use crate::http::{Http, Request, Session, USER_AGENT};
 use crate::storage::Storage;
 use crate::{Expanded, HostPlugin, Manifest, PluginError, Resolved};
@@ -48,8 +49,11 @@ pub type LogFn = dyn Fn(&str, &str) + Send + Sync;
 
 /// O que os plugins JS recebem do programa.
 pub struct Env {
+    pub vault: Arc<Mutex<Option<vz_vault::Vault>>>,
     pub http: Arc<dyn Http>,
     pub storage: Arc<Storage>,
+    /// Resolvedor automático de captchas (OCR local e/ou serviço externo).
+    pub captcha: Option<Arc<dyn CaptchaSolve>>,
     /// `(id do plugin, mensagem)`.
     pub log: Arc<LogFn>,
     pub limits: Limits,
@@ -59,7 +63,9 @@ impl Env {
     pub fn new(http: Arc<dyn Http>, storage: Arc<Storage>) -> Self {
         Self {
             http,
+            vault: Default::default(),
             storage,
+            captcha: None,
             log: Arc::new(|id, msg| eprintln!("[plugin {id}] {msg}")),
             limits: Limits::default(),
         }
@@ -83,6 +89,7 @@ impl std::fmt::Display for LoadError {
 }
 
 pub struct JsPlugin {
+    builtin: bool,
     manifest: Manifest,
     file: String,
     source: Arc<str>,
@@ -131,7 +138,34 @@ const PRELUDE: &str = r#"
   }
   const select = (html, sel) => JSON.parse(vz.select(asText(html), String(sel)));
   const toRe = (p, flags) => (p instanceof RegExp ? p : new RegExp(String(p), flags || ""));
+  // Tokens nunca começam com "{": isso marca o resultado do modo link.
+  const captchaResult = (r) => {
+    if (typeof r !== "string" || r.length === 0) return null;
+    if (r[0] !== "{") return r;
+    const o = JSON.parse(r);
+    return { url: String(o.url), headers: Object.fromEntries(o.headers || []) };
+  };
   const ctx = {
+    captcha: {
+      // Com um desafio, tenta OCR local, o navegador interno e o serviço
+      // configurado e devolve o texto/token. Com `link` no desafio, o
+      // navegador interno pode devolver `{url, headers}` (o link final do
+      // site com a sessão do navegador). Se nada resolver, o link volta a
+      // aguardar a resolução manual.
+      request: (challenge) => {
+        if (challenge !== undefined && challenge !== null) {
+          try {
+            const token = captchaResult(vz.captcha(JSON.stringify(challenge)));
+            if (token) return token;
+          } catch (_) {}
+        }
+        const e = new Error("Captcha pendente");
+        e.name = "VzCaptcha";
+        throw e;
+      },
+      solve: (challenge) => captchaResult(vz.captcha(JSON.stringify(challenge))),
+    },
+    account: globalThis.__vzAccount ?? null,
     http: {
       get: (url, o) => request("GET", url, o),
       head: (url, o) => request("HEAD", url, o),
@@ -183,6 +217,12 @@ const PRELUDE: &str = r#"
       decode: (s) => vz.b64decode(asText(s)),
       encode: (s) => vz.b64encode(asText(s)),
     },
+    // AES sobre strings "binárias" (um caractere por byte, como atob):
+    // modos "ecb" e "cbc" (iv opcional, zeros), sem preenchimento.
+    crypto: {
+      aesDecrypt: (mode, key, data, iv) => vz.aes(String(mode), true, asText(key), asText(data), asText(iv)),
+      aesEncrypt: (mode, key, data, iv) => vz.aes(String(mode), false, asText(key), asText(data), asText(iv)),
+    },
     hash: {
       sha256: (s) => vz.hash("sha256", asText(s)),
       sha1: (s) => vz.hash("sha1", asText(s)),
@@ -198,9 +238,24 @@ const PRELUDE: &str = r#"
     offline: (why) => {
       throw new Error("arquivo indisponível" + (why ? ": " + why : ""));
     },
+    // O navegador que os pedidos anunciam (alguns sites amarram tokens a ele).
+    userAgent: vz.userAgent,
     needPassword: (why) => {
       const e = new Error(why ? String(why) : "o link pede senha");
       e.name = "VzPassword";
+      throw e;
+    },
+    // O site pediu espera longa: o link volta para a fila sozinho depois.
+    retryLater: (seconds, why) => {
+      const e = new Error(why ? String(why) : "o site pediu para esperar");
+      e.name = "VzRetry";
+      e.vzSeconds = Math.max(1, Math.round(Number(seconds) || 60));
+      throw e;
+    },
+    // Só há streaming (HLS/DASH): o Vazão baixa a página original pelo yt-dlp.
+    useYtdlp: (why) => {
+      const e = new Error(why ? String(why) : "vídeo em streaming");
+      e.name = "VzYtdlp";
       throw e;
     },
   };
@@ -238,6 +293,43 @@ struct ResolveObj {
     max_connections: Option<u8>,
     hash: Option<HashOut>,
     password: Option<String>,
+    decrypt: Option<DecryptOut>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct DecryptOut {
+    algo: String,
+    key: String,
+    iv: String,
+    mega_mac: Option<String>,
+}
+
+fn unhex<const N: usize>(s: &str) -> Option<[u8; N]> {
+    let s = s.trim();
+    if s.len() != N * 2 || !s.is_ascii() {
+        return None;
+    }
+    let mut out = [0u8; N];
+    for (i, b) in out.iter_mut().enumerate() {
+        *b = u8::from_str_radix(&s[i * 2..i * 2 + 2], 16).ok()?;
+    }
+    Some(out)
+}
+
+impl DecryptOut {
+    fn into_cipher(self) -> Result<vz_core::model::Cipher, String> {
+        if !self.algo.eq_ignore_ascii_case("aes-128-ctr") {
+            return Err(format!("decrypt: algoritmo não suportado ({})", self.algo));
+        }
+        let key = unhex::<16>(&self.key).ok_or("decrypt.key: 32 dígitos hex")?;
+        let iv = unhex::<16>(&self.iv).ok_or("decrypt.iv: 32 dígitos hex")?;
+        let mega_mac = match self.mega_mac {
+            Some(m) => Some(unhex::<8>(&m).ok_or("decrypt.megaMac: 16 dígitos hex")?),
+            None => None,
+        };
+        Ok(vz_core::model::Cipher { key, iv, mega_mac })
+    }
 }
 
 #[derive(Deserialize)]
@@ -261,6 +353,7 @@ enum ExpandItem {
         size: Option<u64>,
         package: Option<String>,
         password: Option<String>,
+        hash: Option<HashOut>,
     },
 }
 
@@ -268,6 +361,15 @@ enum ExpandItem {
 struct HashOut {
     algo: String,
     hex: String,
+}
+
+impl HashOut {
+    fn into_checksum(self) -> Checksum {
+        Checksum {
+            algo: self.algo.to_ascii_lowercase(),
+            hex: self.hex.to_ascii_lowercase(),
+        }
+    }
 }
 
 /// Estado da chamada, visto pelas funções do host e depois por quem chamou.
@@ -323,12 +425,17 @@ impl JsPlugin {
         }
         Ok(Self {
             manifest,
+            builtin: false,
             file: file.to_string(),
             source: source.into(),
             env,
         })
     }
 
+    pub(crate) fn builtin(mut self) -> Self {
+        self.builtin = true;
+        self
+    }
     pub fn file(&self) -> &str {
         &self.file
     }
@@ -337,6 +444,7 @@ impl JsPlugin {
     fn clone_handle(&self) -> Self {
         Self {
             manifest: self.manifest.clone(),
+            builtin: self.builtin,
             file: self.file.clone(),
             source: self.source.clone(),
             env: self.env.clone(),
@@ -351,6 +459,7 @@ impl JsPlugin {
             "host": link.host,
             "size": link.size,
             "password": link.password,
+            "hash": link.expected_hash,
         })
         .to_string();
         let id = self.manifest.id.clone();
@@ -359,24 +468,37 @@ impl JsPlugin {
             message,
         };
         let call = Rc::new(RefCell::new(None::<Call>));
-        let out = with_module_call(
-            &self.file,
-            &self.source,
-            &self.env,
-            &self.manifest.id,
-            call.clone(),
-            |ctx, ns| {
-                let f: Function = ns.get(func)?;
-                let link_v = ctx.json_parse(link_json.clone())?;
-                let api: Value = ctx.globals().get("__vzCtx")?;
-                let v: Value = f.call((link_v, api))?;
-                let v = match v.as_promise() {
-                    Some(p) => p.finish::<Value>()?,
-                    None => v,
-                };
-                ctx.json_stringify(v)?.map(|s| s.to_string()).transpose()
-            },
-        );
+        let mut session = self.env.http.session();
+        let mut account = serde_json::Value::Null;
+        if self.builtin {
+            if let Ok(url) = url::Url::parse(&link.url) {
+                let domain = url
+                    .host_str()
+                    .unwrap_or_default()
+                    .trim_start_matches("www.");
+                if url.scheme() == "https" && self.manifest.domains.iter().any(|d| d == domain) {
+                    if let Some(v) = self.env.vault.lock().unwrap().as_ref() {
+                        if let Some(a) = v.data.accounts.iter().find(|a| {
+                            a.domain == domain && (a.expires == 0 || a.expires > vz_core::db::now())
+                        }) {
+                            session.seed_cookie(domain, &a.cookie);
+                            account = serde_json::json!({"domain":domain,"premium":a.premium});
+                        }
+                    }
+                }
+            }
+        }
+        let out = with_module_call(self, session, account, call.clone(), |ctx, ns| {
+            let f: Function = ns.get(func)?;
+            let link_v = ctx.json_parse(link_json.clone())?;
+            let api: Object = ctx.globals().get("__vzCtx")?;
+            let v: Value = f.call((link_v, api))?;
+            let v = match v.as_promise() {
+                Some(p) => p.finish::<Value>()?,
+                None => v,
+            };
+            ctx.json_stringify(v)?.map(|s| s.to_string()).transpose()
+        });
         match out {
             Ok(Ok(Some(j))) => Ok((j, call)),
             Ok(Ok(None)) => Err(broken(format!("{func} não devolveu nada"))),
@@ -423,12 +545,14 @@ impl JsPlugin {
                     size,
                     package,
                     password,
+                    hash,
                 } => Expanded {
                     url,
                     name: name.filter(|n| !n.trim().is_empty()),
                     size,
                     package,
                     password: clean(password),
+                    hash: hash.map(HashOut::into_checksum),
                 },
             };
             if !(e.url.starts_with("http://") || e.url.starts_with("https://")) {
@@ -465,14 +589,20 @@ impl JsPlugin {
                 headers: o.headers.into_iter().collect(),
                 name: o.name.filter(|n| !n.trim().is_empty()),
                 max_connections: o.max_connections.filter(|n| *n > 0),
-                hash: o.hash.map(|h| Checksum {
-                    algo: h.algo.to_ascii_lowercase(),
-                    hex: h.hex.to_ascii_lowercase(),
-                }),
+                hash: o.hash.map(HashOut::into_checksum),
                 password: o
                     .password
                     .map(|p| p.trim().to_string())
                     .filter(|p| !p.is_empty()),
+                decrypt: match o.decrypt.map(DecryptOut::into_cipher).transpose() {
+                    Ok(c) => c,
+                    Err(m) => {
+                        return Err(PluginError::Broken {
+                            plugin: self.manifest.id.clone(),
+                            message: m,
+                        })
+                    }
+                },
             },
         };
         if !(r.url.starts_with("http://") || r.url.starts_with("https://")) {
@@ -527,17 +657,31 @@ impl HostPlugin for JsPlugin {
 /// Erro de dentro do JS, já com a linha.
 #[derive(Debug)]
 struct JsFail {
+    captcha: bool,
     /// `Error` comum (o plugin avisou de um problema) ou bug (TypeError…).
     intentional: bool,
     /// `ctx.needPassword(…)`.
     password: bool,
+    /// `ctx.retryLater(segundos, …)`.
+    retry: Option<u64>,
+    /// `ctx.useYtdlp(…)`.
+    ytdlp: bool,
     load: LoadError,
 }
 
 impl JsFail {
     fn into_plugin_error(self, id: &str) -> PluginError {
-        if self.password {
+        if self.captcha {
+            PluginError::Captcha
+        } else if self.password {
             PluginError::NeedsPassword(self.load.message)
+        } else if self.ytdlp {
+            PluginError::UseYtdlp(self.load.message)
+        } else if let Some(seconds) = self.retry {
+            PluginError::RetryLater {
+                seconds,
+                message: self.load.message,
+            }
         } else if self.intentional {
             PluginError::Failed(self.load.message)
         } else {
@@ -593,24 +737,33 @@ fn eval_module<'js>(ctx: &Ctx<'js>, file: &str, source: &str) -> rquickjs::Resul
 /// Uma chamada completa: runtime novo, funções do host, `ctx`, módulo.
 #[allow(clippy::type_complexity)]
 fn with_module_call<T>(
-    file: &str,
-    source: &str,
-    env: &Arc<Env>,
-    plugin_id: &str,
+    plugin: &JsPlugin,
+    session: Box<dyn Session>,
+    account: serde_json::Value,
     call: Rc<RefCell<Option<Call>>>,
     f: impl for<'js> FnOnce(&Ctx<'js>, Object<'js>) -> rquickjs::Result<T>,
 ) -> Result<Result<T, JsFail>, String> {
+    let (file, source, env, plugin_id) = (
+        &plugin.file,
+        &plugin.source,
+        &plugin.env,
+        &plugin.manifest.id,
+    );
     let deadline = Arc::new(Mutex::new(Instant::now() + env.limits.time));
     let (_rt, context) = new_runtime(env, deadline.clone())
         .map_err(|e| format!("não foi possível iniciar o JavaScript: {e}"))?;
     *call.borrow_mut() = Some(Call {
-        session: env.http.session(),
+        session,
         used_http: false,
         deadline,
     });
     let limit_s = env.limits.time.as_secs();
     Ok(context.with(|ctx| {
         let r = install_host(&ctx, env, plugin_id, call.clone())
+            .and_then(|_| {
+                ctx.globals()
+                    .set("__vzAccount", ctx.json_parse(account.to_string())?)
+            })
             .and_then(|_| ctx.eval::<(), _>(PRELUDE))
             .and_then(|_| eval_module(&ctx, file, source))
             .and_then(|ns| f(&ctx, ns));
@@ -636,10 +789,23 @@ fn describe(e: CaughtError<'_>, file: &str) -> JsFail {
             let message = ex.message().unwrap_or_default();
             let line = ex.stack().and_then(|s| line_in(&s, file));
             let password = name == "VzPassword";
-            let intentional = name == "Error" || password;
+            let retry = if name == "VzRetry" {
+                Some(
+                    ex.get::<_, f64>("vzSeconds")
+                        .unwrap_or(60.0)
+                        .clamp(1.0, 86_400.0) as u64,
+                )
+            } else {
+                None
+            };
+            let ytdlp = name == "VzYtdlp";
+            let intentional = name == "Error" || password || ytdlp || retry.is_some();
             JsFail {
+                captcha: name == "VzCaptcha",
                 intentional,
                 password,
+                retry,
+                ytdlp,
                 load: LoadError {
                     line: if intentional { None } else { line },
                     message: if intentional || message.is_empty() {
@@ -657,6 +823,9 @@ fn describe(e: CaughtError<'_>, file: &str) -> JsFail {
         CaughtError::Value(v) => JsFail {
             intentional: true,
             password: false,
+            captcha: false,
+            retry: None,
+            ytdlp: false,
             load: LoadError {
                 line: None,
                 message: v
@@ -668,6 +837,9 @@ fn describe(e: CaughtError<'_>, file: &str) -> JsFail {
         CaughtError::Error(e) => JsFail {
             intentional: false,
             password: false,
+            captcha: false,
+            retry: None,
+            ytdlp: false,
             load: LoadError {
                 line: None,
                 message: e.to_string(),
@@ -834,6 +1006,7 @@ fn install_host<'js>(
             base64::engine::general_purpose::STANDARD.encode(s)
         })?,
     )?;
+    vz.set("userAgent", crate::http::USER_AGENT)?;
     vz.set(
         "atob",
         Function::new(
@@ -862,6 +1035,32 @@ fn install_host<'js>(
                     .collect::<Result<Vec<u8>, _>>()
                     .map_err(|_| throw(&ctx, "btoa: caractere fora de Latin-1"))?;
                 Ok(base64::engine::general_purpose::STANDARD.encode(bytes))
+            },
+        )?,
+    )?;
+    vz.set(
+        "aes",
+        Function::new(
+            ctx.clone(),
+            |ctx: Ctx<'js>,
+             mode: String,
+             decrypt: bool,
+             key: String,
+             data: String,
+             iv: String|
+             -> rquickjs::Result<String> {
+                let bytes = |s: &str, what: &str| {
+                    s.chars()
+                        .map(|c| u8::try_from(u32::from(c)))
+                        .collect::<Result<Vec<u8>, _>>()
+                        .map_err(|_| throw(&ctx, &format!("crypto: {what} fora de Latin-1")))
+                };
+                let key = bytes(&key, "chave")?;
+                let data = bytes(&data, "dados")?;
+                let iv = bytes(&iv, "iv")?;
+                crate::crypto::aes(&mode, decrypt, &key, &data, &iv)
+                    .map(|b| b.into_iter().map(char::from).collect())
+                    .map_err(|m| throw(&ctx, &format!("crypto: {m}")))
             },
         )?,
     )?;
@@ -945,6 +1144,24 @@ fn install_host<'js>(
                     }
                     std::thread::sleep(d);
                     Ok(())
+                },
+            )?,
+        )?;
+    }
+
+    {
+        let solver = env.captcha.clone();
+        vz.set(
+            "captcha",
+            Function::new(
+                ctx.clone(),
+                move |ctx: Ctx<'js>, req: String| -> rquickjs::Result<String> {
+                    let challenge: Challenge = serde_json::from_str(&req)
+                        .map_err(|e| throw(&ctx, &format!("desafio de captcha inválido: {e}")))?;
+                    let solver = solver
+                        .as_ref()
+                        .ok_or_else(|| throw(&ctx, "nenhum resolvedor de captcha configurado"))?;
+                    solver.solve(&challenge).map_err(|e| throw(&ctx, &e))
                 },
             )?,
         )?;

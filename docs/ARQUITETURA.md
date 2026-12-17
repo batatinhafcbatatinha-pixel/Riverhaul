@@ -171,7 +171,7 @@ pub trait Decrypter { async fn expand(&self, ctx: &Ctx, link: &Link) -> Result<V
 - **JavaScript** (`plugins/*.js`): escritos pela comunidade e pelos portes simples. Executam no QuickJS com uma **API restrita**:
   - `http` com cookie jar;
   - `html` (seletores CSS) e `regex`;
-  - `captcha.request()`;
+  - `captcha.request(desafio)` e `captcha.solve(desafio)` (OCR local, serviços ou janela manual);
   - `account` (só as contas do próprio domínio);
   - `storage` (chave e valor do plugin);
   - `log`.
@@ -190,7 +190,7 @@ export async function resolve(link, ctx) { /* ... */ }
 **Como ficou na fase 4** (o guia completo está em [`PLUGINS.md`](PLUGINS.md)):
 
 - Cada chamada roda num runtime QuickJS novo, numa thread de bloqueio, com 64 MB e 90 s (sem contar `ctx.wait`). As funções de `ctx` são síncronas por baixo: `await` funciona, e não há futures do Rust dentro do JS.
-- `ctx`: `http` (cookies por chamada, sem rede local, até 60 requisições, corpo até 8 MB), `html` (seletores CSS com `scraper`), `regex`/`regexAll`, `url`, `base64`, `storage`, `log`, `wait`, `offline`. `captcha.request()` e `account` chegam na fase 6.
+- `ctx`: `http` (cookies por chamada, sem rede local, até 60 requisições, corpo até 8 MB), `html` (seletores CSS com `scraper`), `regex`/`regexAll`, `url`, `base64`, `storage`, `log`, `wait`, `offline`, `captcha` e `account`.
 - Além de `resolve`, o plugin pode exportar `expand` para URLs de `listPatterns` (pastas, álbuns, galerias). O link da lista fica "Aguardando: lendo a lista…" e é trocado pelos itens, já em pacotes. Listas dentro de listas são seguidas até 3 níveis.
 - Os cookies e o User-Agent da sessão do plugin seguem para o download. O hash informado pelo plugin é conferido pelo `vz-guard`.
 - Plugins embutidos: `plugins/*.js` do repositório, compilados dentro do programa. Um arquivo da pasta do usuário com o mesmo `id` os substitui.
@@ -201,7 +201,7 @@ export async function resolve(link, ctx) { /* ... */ }
 2. Quando um arquivo muda, o plugin é **compilado e validado** (manifesto, padrões de URL) numa sandbox.
 3. Se passar, o novo plugin entra no registro via `arc-swap`. Os downloads em andamento terminam com a versão antiga e os novos usam a nova.
 4. Se falhar, a versão antiga continua ativa e a interface mostra o erro com a linha.
-5. As **atualizações online** vêm de um repositório de plugins **assinado (ed25519)**. Plugin sem assinatura só roda com o "modo desenvolvedor" ligado. *(Ainda não feito: não há repositório online. Hoje, os plugins da pasta do usuário rodam sempre, como plugins locais.)*
+5. As **atualizações online** vêm de um repositório de plugins **assinado (ed25519)**. Plugin sem assinatura só roda com o "modo desenvolvedor" ligado. O endereço e a chave pública são configuráveis. Não há repositório oficial pré-configurado.
 
 ### 8.3 Reaproveitar os plugins do JDownloader (`tools/jd-port`)
 
@@ -232,8 +232,8 @@ Os plugins do JD são classes Java (`PluginForHost` / `PluginForDecrypt`) que de
 Escalonado, do mais automático para o manual:
 
 1. **Plugins** que evitam o captcha: conta premium, cookies do navegador, endpoints de API.
-2. **Serviços de resolução** (2Captcha, Anti-Captcha, CapSolver etc.), só com a chave do próprio usuário.
-3. **OCR local** para captchas simples de imagem (fase posterior).
+2. **OCR local** (`ocrs` + modelos ONNX em cache na pasta de dados) para captchas simples de imagem, sem enviar a imagem para fora.
+3. **Serviços de resolução** (2Captcha, Anti-Captcha, CapSolver), só com a chave do próprio usuário guardada no cofre.
 4. **Janela de resolução manual** (WebView2) com fila, notificação e um contador ("3 captchas esperando"). Os downloads que não dependem do captcha continuam rodando.
 
 ---
@@ -392,6 +392,8 @@ Na prática, o que denuncia é o *visual padrão de template*. Regras:
 ---
 
 ## 20. Roadmap
+
+Os critérios abaixo são metas. O [guia de uso e validação](USO.md) descreve o que já está integrado e as limitações conhecidas. O conversor fica em `crates/jd-port`, os modelos nativos em `crates/vz-plugins/src/templates.rs` e a extração em `crates/vz-engine/src/extract.rs`.
 
 | Fase | Entrega | Pronto quando |
 |---|---|---|

@@ -50,8 +50,86 @@ pub enum DuplicateAction {
     Hardlink,
 }
 
+/// Fornecedor externo de resolução de captcha. A chave fica no cofre.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CaptchaProvider {
+    #[default]
+    None,
+    TwoCaptcha,
+    AntiCaptcha,
+    Capsolver,
+}
+
+impl CaptchaProvider {
+    pub fn from_index(i: usize) -> Self {
+        match i {
+            1 => Self::TwoCaptcha,
+            2 => Self::AntiCaptcha,
+            3 => Self::Capsolver,
+            _ => Self::None,
+        }
+    }
+
+    pub fn index(self) -> usize {
+        match self {
+            Self::None => 0,
+            Self::TwoCaptcha => 1,
+            Self::AntiCaptcha => 2,
+            Self::Capsolver => 3,
+        }
+    }
+
+    pub fn id(self) -> Option<&'static str> {
+        match self {
+            Self::None => None,
+            Self::TwoCaptcha => Some("2captcha"),
+            Self::AntiCaptcha => Some("anticaptcha"),
+            Self::Capsolver => Some("capsolver"),
+        }
+    }
+
+    pub fn from_id(id: &str) -> Option<Self> {
+        match id {
+            "2captcha" => Some(Self::TwoCaptcha),
+            "anticaptcha" => Some(Self::AntiCaptcha),
+            "capsolver" => Some(Self::Capsolver),
+            _ => None,
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::None => "Nenhum",
+            Self::TwoCaptcha => "2Captcha",
+            Self::AntiCaptcha => "Anti-Captcha",
+            Self::Capsolver => "CapSolver",
+        }
+    }
+}
+
 /// Teto para um número fixo de downloads simultâneos.
 pub const MAX_PARALLEL: u16 = 999;
+
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+pub struct VideoPreset {
+    pub height: u16,
+    pub container: u8,
+    pub codec: u8,
+    pub audio: String,
+    pub subtitles: String,
+    pub srt: bool,
+}
+impl VideoPreset {
+    pub fn apply(self, c: &mut Config) {
+        c.video_height = self.height;
+        c.video_container = self.container;
+        c.video_codec = self.codec;
+        c.video_audio = self.audio;
+        c.video_subtitles = self.subtitles;
+        c.video_srt = self.srt;
+    }
+}
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -69,6 +147,7 @@ pub struct Config {
     pub extract: bool,
     pub extract_workers: ExtractWorkers,
     pub delete_archives_after_extract: bool,
+    pub trash_archives_after_extract: bool,
     pub verify_hash: bool,
     pub defender_scan: bool,
     /// Não baixar se o site informa um hash que já temos no disco.
@@ -86,11 +165,34 @@ pub struct Config {
     pub disk_margin_mb: u64,
     pub notify_finished: bool,
     pub notify_failed: bool,
+    pub quiet: bool,
+    pub notify_file: bool,
+    pub notify_captcha: bool,
+    pub notify_space: bool,
+    pub notify_account: bool,
     pub theme: Theme,
     pub api_enabled: bool,
+    pub developer_mode: bool,
+    pub plugin_feed: Option<String>,
+    pub plugin_public_key: Option<String>,
+    pub video_height: u16,
+    pub video_container: u8,
+    pub video_codec: u8,
+    pub video_audio: String,
+    pub video_subtitles: String,
+    pub video_srt: bool,
     pub api_port: u16,
+    pub remote_bind: Option<std::net::SocketAddr>,
+    pub remote_origin: Option<String>,
     /// Click'n'Load (porta 9666) para extensões de navegador.
     pub click_n_load: bool,
+    /// Fornecedor externo usado quando o plugin informa o desafio de captcha.
+    pub captcha_provider: CaptchaProvider,
+    /// Tenta OCR local em captchas de imagem antes do fornecedor e do manual.
+    pub captcha_ocr: bool,
+    /// Tenta captchas de site (Turnstile, reCAPTCHA, hCaptcha) num navegador
+    /// interno fora da tela antes do fornecedor e do manual.
+    pub captcha_browser: bool,
 }
 
 impl Default for Config {
@@ -109,6 +211,7 @@ impl Default for Config {
                 min_free_ram_mb: 2048,
             },
             delete_archives_after_extract: false,
+            trash_archives_after_extract: false,
             verify_hash: true,
             defender_scan: cfg!(windows),
             skip_duplicates: true,
@@ -119,10 +222,29 @@ impl Default for Config {
             disk_margin_mb: 512,
             notify_finished: true,
             notify_failed: true,
+            quiet: false,
+            notify_file: false,
+            notify_captcha: true,
+            notify_space: true,
+            notify_account: true,
             theme: Theme::System,
             api_enabled: false,
+            developer_mode: false,
+            plugin_feed: None,
+            plugin_public_key: None,
+            video_height: 1080,
+            video_container: 0,
+            video_codec: 0,
+            video_audio: String::new(),
+            video_subtitles: String::new(),
+            video_srt: false,
             api_port: 9765,
+            remote_bind: None,
+            remote_origin: None,
             click_n_load: true,
+            captcha_provider: CaptchaProvider::None,
+            captcha_ocr: false,
+            captcha_browser: true,
         }
     }
 }

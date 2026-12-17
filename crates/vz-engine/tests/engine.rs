@@ -723,6 +723,24 @@ async fn list_expands_into_package_and_downloads() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn captcha_keys_are_saved_in_the_vault() {
+    let dir = tempfile::tempdir().unwrap();
+    let e = engine(dir.path(), |_| {});
+    assert!(e.save_captcha_key("2captcha", "abc").is_err());
+    e.unlock(dir.path(), Some("senha de teste")).unwrap();
+    e.save_captcha_key("2captcha", " segredo ").unwrap();
+    assert_eq!(e.captcha_keys(), vec!["2captcha".to_string()]);
+    assert!(e.save_captcha_key("desconhecido", "x").is_err());
+
+    let reopened = engine(dir.path(), |_| {});
+    reopened.unlock(dir.path(), Some("senha de teste")).unwrap();
+    assert_eq!(reopened.captcha_keys(), vec!["2captcha".to_string()]);
+
+    e.save_captcha_key("2captcha", "").unwrap();
+    assert!(e.captcha_keys().is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn edited_plugin_is_used_without_restart() {
     let base = server().await;
     let dir = tempfile::tempdir().unwrap();
@@ -869,4 +887,56 @@ async fn encrypted_archive_asks_for_password() {
         }
     }
     assert_eq!(asked, [(pkg, "senha.zip".to_string(), true)]);
+}
+
+#[cfg(windows)]
+#[tokio::test(flavor = "multi_thread")]
+async fn rar_multipart_end_to_end() {
+    use std::process::Command;
+    let rar = std::path::Path::new(r"C:\Program Files\WinRAR\Rar.exe");
+    if !rar.exists() || Command::new("7z").output().is_err() {
+        return;
+    }
+    let source = tempfile::tempdir().unwrap();
+    let original = data(190000, "multipart");
+    std::fs::write(source.path().join("data.bin"), &original).unwrap();
+    let r = Command::new(rar)
+        .current_dir(source.path())
+        .args(["a", "-m0", "-v64k", "-ptest", "demo.rar", "data.bin"])
+        .output()
+        .unwrap();
+    assert!(r.status.success());
+    let mut app = Router::new();
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let mut urls = Vec::new();
+    for item in std::fs::read_dir(source.path()).unwrap() {
+        let path = item.unwrap().path();
+        if path.extension().unwrap() != "rar" {
+            continue;
+        }
+        let route = format!("/{}", path.file_name().unwrap().to_string_lossy());
+        let bytes = std::fs::read(path).unwrap();
+        urls.push(format!("http://{}{route}", listener.local_addr().unwrap()));
+        app = app.route(&route, get(move || async move { bytes }));
+    }
+    assert_eq!(urls.len(), 3);
+    let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    let out = tempfile::tempdir().unwrap();
+    let e = engine(out.path(), |cfg| {
+        cfg.extract = false;
+        cfg.extract_workers = vz_engine::vz_core::config::ExtractWorkers::Fixed(1);
+    });
+    let r = e
+        .add_configured(&urls, None, true, Some(true), Some("test"), None)
+        .unwrap();
+    assert_eq!(r.packages.len(), 1);
+    let path = out
+        .path()
+        .join("demo")
+        .join("demo.part1 - extraído")
+        .join("data.bin");
+    wait_until("extrair as três partes", || path.is_file()).await;
+    assert_eq!(std::fs::read(path).unwrap(), original);
+    server.abort();
+    e.shutdown().await;
 }

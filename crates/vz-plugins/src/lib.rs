@@ -12,11 +12,14 @@
 //! O guia para escrever plugins está em `docs/PLUGINS.md`.
 
 pub mod builtin;
+pub mod captcha;
+pub mod crypto;
 pub mod http;
 pub mod js;
 pub mod manifest;
 pub mod registry;
 pub mod storage;
+mod templates;
 
 use async_trait::async_trait;
 use vz_core::model::{Checksum, Link};
@@ -39,6 +42,8 @@ pub struct Resolved {
     /// Senha que o site mostrou (ex.: do arquivo compactado). Vira a senha do
     /// pacote, se ele ainda não tiver uma.
     pub password: Option<String>,
+    /// O arquivo chega cifrado (MEGA): decifrado depois do download.
+    pub decrypt: Option<vz_core::model::Cipher>,
 }
 
 /// Um item de uma lista expandida (pasta, galeria, post com vários arquivos).
@@ -51,11 +56,15 @@ pub struct Expanded {
     pub package: Option<String>,
     /// Senha do pacote, se o site informar.
     pub password: Option<String>,
+    /// Hash informado pela lista (conferido depois do download).
+    pub hash: Option<Checksum>,
 }
 
 /// Erro de plugin, já em texto para o usuário.
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum PluginError {
+    #[error("Captcha pendente")]
+    Captcha,
     /// O plugin rodou e informou um problema ("arquivo removido").
     #[error("{0}")]
     Failed(String),
@@ -65,6 +74,13 @@ pub enum PluginError {
     /// O link pede senha (ou a senha do pacote está errada).
     #[error("{0}")]
     NeedsPassword(String),
+    /// O site pediu para esperar (limite de downloads gratuitos etc.).
+    #[error("{message}")]
+    RetryLater { seconds: u64, message: String },
+    /// O site só oferece o vídeo em streaming (HLS/DASH): o download vai
+    /// pelo yt-dlp com a URL original.
+    #[error("{0}")]
+    UseYtdlp(String),
 }
 
 #[async_trait]

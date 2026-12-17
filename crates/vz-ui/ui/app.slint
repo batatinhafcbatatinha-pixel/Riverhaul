@@ -1,4 +1,4 @@
-import { TextEdit, LineEdit, CheckBox, Button, Palette } from "std-widgets.slint";
+import { TextEdit, LineEdit, CheckBox, Button, Palette, ComboBox, SpinBox } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { NavItem, Stat, ToolButton, Divider } from "widgets.slint";
 import { DownloadsPage, LinkRow } from "downloads.slint";
@@ -12,10 +12,17 @@ component AddDialog inherits Rectangle {
     in-out property <string> package;
     in-out property <string> password;
     in-out property <bool> start-now: true;
+    in-out property <int> extract-mode;
+    in-out property <bool> custom-video;
+    in-out property <Settings> video;
+    in property <[string]> tracks;
+    in property <bool> probing;
+    callback probe();
     in property <int> count;
     callback confirm();
     callback cancel();
     callback text-changed(string);
+    callback import-links();
 
     background: #00000066;
     init => { te.focus(); }
@@ -23,7 +30,7 @@ component AddDialog inherits Rectangle {
 
     Rectangle {
         width: 600px;
-        height: 380px;
+        height: root.custom-video ? 490px : 380px;
         background: Theme.surface;
         border-radius: 6px;
         border-width: 1px;
@@ -57,9 +64,42 @@ component AddDialog inherits Rectangle {
                 LineEdit {
                     horizontal-stretch: 1;
                     placeholder-text: "Senha (opcional)";
+                    input-type:InputType.password;
                     text <=> root.password;
                 }
+            }
+            HorizontalLayout {
+                spacing:12px;
+                ComboBox {model:["Extração padrão","Extrair ao concluir","Não extrair"];current-index <=> root.extract-mode;}
+                Button {text:"Importar…"; clicked=>{root.import-links();}}
+                CheckBox {text:"Vídeo"; checked <=> root.custom-video;}
                 CheckBox { text: "Iniciar já"; checked <=> root.start-now; }
+            }
+            if root.custom-video: VerticalLayout {
+                spacing:6px;
+                HorizontalLayout {
+                    spacing:8px;
+                    Text {text:"Altura máxima";color:Theme.text;vertical-alignment:center;}
+                    SpinBox {minimum:144; maximum:4320; value <=> root.video.video-height;}
+                    ComboBox {model:["MP4","MKV","WebM"];current-index <=> root.video.video-container;}
+                    ComboBox {model:["Automático","H.264","H.265","VP9","AV1"];current-index <=> root.video.video-codec;}
+                }
+                HorizontalLayout {
+                    spacing:8px;
+                    LineEdit {placeholder-text:"Idioma do áudio";text <=> root.video.video-audio;}
+                    LineEdit {placeholder-text:"Idioma da legenda";text <=> root.video.video-subtitles;}
+                    CheckBox {text:"SRT separado";checked <=> root.video.video-srt;}
+                }
+                HorizontalLayout {
+                    spacing: 8px;
+                    Button { text: root.probing ? "Consultando…" : "Listar faixas"; enabled: !root.probing; clicked => { root.probe(); } }
+                    ComboBox {
+                        horizontal-stretch: 1;
+                        enabled: root.tracks.length > 1;
+                        model: root.tracks;
+                        selected(value) => { root.video.video-audio = self.current-index == 0 ? "" : value; }
+                    }
+                }
             }
             HorizontalLayout {
                 spacing: 8px;
@@ -158,6 +198,7 @@ component PasswordDialog inherits Rectangle {
             }
             field := LineEdit {
                 placeholder-text: "Senha";
+                input-type: InputType.password;
                 text <=> root.password;
                 accepted => { if root.password != "" { root.save(); } }
             }
@@ -214,6 +255,20 @@ export component AppWindow inherits Window {
     in property <[string]> sort-options;
     in-out property <int> sort-index;
     in-out property <string> search;
+    in property <string> history-text;
+    callback history-search(string);
+    in property <string> account-list;
+    in property <image> pairing-code;
+    in property <bool> mobile-enabled;
+    callback pair-mobile();
+    callback unlock-vault(string);
+    callback save-account(string,string,bool,string);
+    in property <int> captchas;
+    in property <string> captcha-host;
+    callback captcha-continue(string);
+    callback captcha-open();
+    callback account-login(string,bool);
+    in property <bool> web-login;
     in property <bool> has-selection;
     in property <string> nav-badge;
     in property <string> collector-badge;
@@ -233,6 +288,11 @@ export component AppWindow inherits Window {
     in property <[PluginRow]> plugins;
     in property <[string]> plugin-errors;
     callback open-plugins();
+    callback reload-plugins();
+    callback update-media();
+    in property <bool> updating;
+    callback import-links();
+    pure callback matches-settings(string,string)->bool;
 
     // Diálogo e avisos
     in-out property <bool> show-add;
@@ -247,6 +307,16 @@ export component AppWindow inherits Window {
     callback password-close();
     callback password-selected();
     in-out property <bool> add-start: true;
+    in-out property <int> add-extract;
+    in-out property <bool> custom-video;
+    in-out property <Settings> add-video;
+    in-out property <[string]> tracks;
+    in-out property <bool> probing;
+    callback probe();
+    changed add-text => {
+        root.tracks = ["Automático"];
+        if root.add-video.video-audio.starts-with("@") { root.add-video.video-audio = ""; }
+    }
     in property <int> add-count;
     in-out property <string> toast;
     in-out property <bool> toast-error;
@@ -270,6 +340,8 @@ export component AppWindow inherits Window {
     callback select-all();
     callback page-changed();
     callback pick-folder();
+    callback save-captcha-key(int, string);
+    callback clear-captcha-key(int);
     callback save-settings(Settings);
     callback space-open-folder();
     callback space-retry();
@@ -280,15 +352,15 @@ export component AppWindow inherits Window {
     forward-focus: keys;
     keys := FocusScope {
         key-pressed(e) => {
-            if e.modifiers.control && (e.text == "v" || e.text == "V") {
+            if e.modifiers.control && (e.text == "v" || e.text == "V") && (root.page==0 || root.page==2) {
                 root.paste();
                 return accept;
             }
-            if e.modifiers.control && (e.text == "a" || e.text == "A") && root.page != 1 {
+            if e.modifiers.control && (e.text == "a" || e.text == "A") && (root.page==0 || root.page==2) {
                 root.select-all();
                 return accept;
             }
-            if e.text == Key.Delete && root.page != 1 && root.has-selection {
+            if e.text == Key.Delete && (root.page==0 || root.page==2) && root.has-selection {
                 root.remove-selected();
                 return accept;
             }
@@ -332,6 +404,9 @@ export component AppWindow inherits Window {
                     }
                     NavItem { text: "Downloads"; badge: root.nav-badge; active: root.page == 0; clicked => { root.page = 0; root.page-changed(); keys.focus(); } }
                     NavItem { text: "Coletor"; badge: root.collector-badge; active: root.page == 2; clicked => { root.page = 2; root.page-changed(); keys.focus(); } }
+                    NavItem { text: "Contas"; badge: root.captchas>0 ? root.captchas+"" : ""; active: root.page == 4; clicked => { root.page = 4; root.page-changed(); } }
+                    NavItem { text: "Plugins"; active: root.page == 5; clicked => { root.page = 5; root.page-changed(); } }
+                    NavItem { text: "Estatísticas"; active: root.page == 3; clicked => { root.page = 3; root.page-changed(); } }
                     NavItem { text: "Configurações"; active: root.page == 1; clicked => { root.page = 1; root.page-changed(); } }
                     Rectangle { vertical-stretch: 1; }
                     HorizontalLayout {
@@ -370,14 +445,84 @@ export component AppWindow inherits Window {
                     row-pressed(id, add) => { root.row-pressed(id, add); keys.focus(); }
                     row-opened(id) => { root.row-opened(id); }
                 }
-                if root.page == 1: SettingsPage {
+                if root.page == 4: VerticalLayout {
+                    padding: 20px;
+                    spacing: 12px;
+                    vertical-stretch: 1;
+                    Text { text: "Contas e cofre"; color: Theme.text; font-size: 18px; }
+                    if root.captchas>0: VerticalLayout {
+                        spacing:6px;
+                        Text {text:root.captchas+" captcha(s) pendente(s). Resolva no site de "+root.captcha-host+" e cole o link direto."; color:Theme.warn; wrap:word-wrap;}
+                        HorizontalLayout {
+                            spacing:6px;
+                            Button {text:"Abrir site";clicked=>{root.captcha-open();}}
+                            direct := LineEdit {placeholder-text:"https://…"; }
+                            Button {text:direct.text==""?"Tentar novamente":"Continuar";clicked=>{root.captcha-continue(direct.text);direct.text="";}}
+                        }
+                    }
+                    Text { text: "Desbloqueie antes de salvar. No Windows, deixe a senha mestra vazia para usar o perfil atual."; wrap: word-wrap; color: Theme.muted; }
+                    HorizontalLayout {
+                        spacing:8px;
+                        master := LineEdit { placeholder-text:"Senha mestra"; input-type:InputType.password; }
+                        Button { text:"Desbloquear"; clicked => {root.unlock-vault(master.text); master.text="";} }
+                    }
+                    Divider {}
+                    HorizontalLayout {
+                        spacing:8px;
+                        domain := LineEdit { placeholder-text:"Domínio, por exemplo 1fichier.com"; }
+                        validity := LineEdit { placeholder-text:"Validade opcional (AAAA-MM-DD)"; }
+                    }
+                    secret := LineEdit { placeholder-text:"Cookies da sua sessão ou senha de extração"; input-type:InputType.password; }
+                    HorizontalLayout {
+                        spacing:8px;
+                        premium := CheckBox { text:"Premium"; }
+                        if root.web-login: Button {text:"Entrar"; enabled:domain.text!=""; clicked=>{root.account-login(domain.text,premium.checked);}}
+                        Button {text:"Salvar conta"; enabled: domain.text != "" && secret.text != ""; clicked => {root.save-account(domain.text,secret.text,premium.checked,validity.text); secret.text="";}}
+                        Button {text:"Remover conta"; enabled:domain.text != ""; clicked => {root.save-account(domain.text,"",false,"");}}
+                        Button {text:"Salvar senha de extração"; enabled:secret.text != ""; clicked => {root.save-account("",secret.text,false,""); secret.text="";}}
+                    }
+                    TextEdit { read-only:true; text:root.account-list; vertical-stretch:1; }
+                    if root.mobile-enabled: HorizontalLayout {
+                        spacing:12px;
+                        Button { text:"Parear celular"; clicked => {root.pair-mobile();} }
+                        Image { width:180px; height:180px; source:root.pairing-code; image-rendering:pixelated; }
+                        Text { text:"Leia o QR em até 2 minutos. O código vale uma vez."; color:Theme.muted; wrap:word-wrap; }
+                    }
+                }
+                if root.page == 3: VerticalLayout {
+                    padding: 18px;
+                    spacing: 12px;
+                    vertical-stretch: 1;
+                    Text { text: "Estatísticas por host e histórico"; color: Theme.text; font-size: 18px; }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        query := LineEdit { placeholder-text: "Buscar na fila e no histórico"; edited(t) => { root.history-search(t); } }
+                        Button { text: "Atualizar"; clicked => { root.history-search(query.text); } }
+                    }
+                    HorizontalLayout {
+                        spacing:8px;
+                        Button { text:"Falhou"; clicked => {query.text="falhou"; root.history-search(query.text);} }
+                        Button { text:"Hoje"; clicked => {query.text="hoje"; root.history-search(query.text);} }
+                        Button { text:"> 1 GB"; clicked => {query.text="> 1 GB"; root.history-search(query.text);} }
+                        Button { text:"Estatísticas"; clicked => {query.text=""; root.history-search("");} }
+                    }
+                    TextEdit { read-only: true; text: root.history-text; vertical-stretch: 1; }
+                }
+                if root.page == 1 || root.page == 5: SettingsPage {
+                    plugins-only: root.page == 5;
+                    matches(needle,options)=>{return root.matches-settings(needle,options);}
                     vertical-stretch: 1;
                     s <=> root.settings;
                     saved-note: root.saved-note;
                     plugins: root.plugins;
                     plugin-errors: root.plugin-errors;
                     open-plugins => { root.open-plugins(); }
+                    reload-plugins => { root.reload-plugins(); }
+                    update-media=>{root.update-media();}
+                    updating:root.updating;
                     pick-folder => { root.pick-folder(); }
+                    save-captcha-key(provider, key) => { root.save-captcha-key(provider, key); }
+                    clear-captcha-key(provider) => { root.clear-captcha-key(provider); }
                     save(s) => { root.save-settings(s); }
                 }
                 Divider { }
@@ -407,6 +552,13 @@ export component AppWindow inherits Window {
             package <=> root.add-package;
             password <=> root.add-password;
             start-now <=> root.add-start;
+            extract-mode <=> root.add-extract;
+            custom-video <=> root.custom-video;
+            video <=> root.add-video;
+            tracks: root.tracks;
+            probing: root.probing;
+            probe => { root.probe(); }
+            import-links=>{root.import-links();}
             count: root.add-count;
             text-changed(t) => { root.add-text-changed(t); }
             confirm => { root.add-confirm(); keys.focus(); }

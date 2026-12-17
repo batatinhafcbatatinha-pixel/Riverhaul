@@ -55,14 +55,35 @@ pub fn threat_name(output: &str) -> String {
         .unwrap_or_default()
 }
 
+/// A saída confirma ameaça? ("found N threats" com N > 0, ou a lista).
+pub fn found_threats(output: &str) -> bool {
+    output.contains("LIST OF DETECTED THREATS")
+        || output.lines().any(|l| {
+            l.split_once(" found ")
+                .and_then(|(_, rest)| rest.split_whitespace().next()?.parse::<u64>().ok())
+                .is_some_and(|n| n > 0)
+        })
+}
+
+fn windows_path(path: &Path) -> PathBuf {
+    if cfg!(windows) {
+        PathBuf::from(path.to_string_lossy().replace('/', "\\"))
+    } else {
+        path.to_path_buf()
+    }
+}
+
 impl Scanner for Defender {
     fn scan(&self, path: &Path) -> AvResult {
         let Some(exe) = Self::exe() else {
             return AvResult::Unavailable;
         };
+        // O MpCmdRun não aceita "/" no caminho (falha com hr=0x80508023 e
+        // sai com 2, o mesmo código de ameaça).
+        let path = windows_path(path);
         let mut cmd = std::process::Command::new(exe);
         cmd.args(["-Scan", "-ScanType", "3", "-DisableRemediation", "-File"])
-            .arg(path);
+            .arg(&path);
         #[cfg(windows)]
         {
             use std::os::windows::process::CommandExt;
@@ -71,7 +92,15 @@ impl Scanner for Defender {
         match cmd.output() {
             Ok(o) => match o.status.code() {
                 Some(0) => AvResult::Clean,
-                Some(2) => AvResult::Threat(threat_name(&String::from_utf8_lossy(&o.stdout))),
+                Some(2) => {
+                    let out = String::from_utf8_lossy(&o.stdout);
+                    if found_threats(&out) {
+                        AvResult::Threat(threat_name(&out))
+                    } else {
+                        // Código 2 também é erro do próprio MpCmdRun.
+                        AvResult::Unavailable
+                    }
+                }
                 _ => AvResult::Unavailable,
             },
             Err(_) => AvResult::Unavailable,
@@ -88,6 +117,11 @@ mod tests {
         let out = "Scan starting...\nScan finished.\nScanning C:\\x found 1 threats.\n\n<===========================LIST OF DETECTED THREATS==========================>\n----------------------------- Threat information ------------------------------\nThreat                  : Virus:DOS/EICAR_Test_File\nResources               : 1 total\n";
         assert_eq!(threat_name(out), "Virus:DOS/EICAR_Test_File");
         assert_eq!(threat_name("nada"), "");
+        assert!(found_threats(out));
+        assert!(!found_threats(
+            "Scan starting...\nCmdTool: Failed with hr = 0x80508023."
+        ));
+        assert!(!found_threats("Scanning C:\\x found no threats."));
     }
 
     #[test]

@@ -4,8 +4,15 @@
 //! (adicionar, iniciar, pausar, reordenar…), agenda os downloads respeitando
 //! vagas e limites por host, e publica tudo no barramento de eventos.
 
+pub mod captcha;
+pub mod dlc;
+mod extract;
+pub mod media_tools;
+pub mod ocr;
 pub mod plugins;
 pub mod resolve;
+mod video;
+pub use video::audio_tracks;
 
 use resolve::{name_from_url, Direct, Expanded, PluginError, Resolver};
 use std::collections::{HashMap, HashSet};
@@ -37,6 +44,9 @@ pub const EXPANDING: &str = "lendo a lista…";
 /// Começo do motivo de falha quando o link pede senha (definir a senha do
 /// pacote tenta esses links de novo).
 pub const PASSWORD_REASON: &str = "precisa de senha";
+/// Começo do motivo de espera pedida pelo site (`ctx.retryLater`): o link
+/// volta para a fila sozinho no horário anotado.
+pub const RETRY_REASON: &str = "o site pediu espera";
 
 /// Quantos níveis de lista dentro de lista são seguidos.
 const MAX_EXPAND_DEPTH: u8 = 3;
@@ -96,6 +106,9 @@ struct Running {
 }
 
 struct Inner {
+    browser_captcha: RwLock<Option<captcha::BrowserSolver>>,
+    manual_downloads: Mutex<HashMap<LinkId, String>>,
+    vault: Arc<Mutex<Option<vz_vault::Vault>>>,
     db: Mutex<Db>,
     cfg: RwLock<Config>,
     cfg_path: Option<PathBuf>,
@@ -103,6 +116,7 @@ struct Inner {
     dl: Downloader,
     resolver: RwLock<Arc<dyn Resolver>>,
     scanner: RwLock<Arc<dyn vz_guard::Scanner>>,
+    extracting: Mutex<HashSet<PackageId>>,
     running: Mutex<HashMap<LinkId, Running>>,
     wake: Notify,
     shutdown: AtomicBool,
@@ -130,6 +144,186 @@ pub struct Engine {
 }
 
 impl Engine {
+    pub fn resume_captcha(&self, id: LinkId, url: &str) -> Result<()> {
+        if !matches!(self.link(id)?.state,LinkState::Waiting{reason} if reason=="Captcha pendente")
+        {
+            return Ok(());
+        }
+        if !url.is_empty() {
+            let parsed = url::Url::parse(url).map_err(|_| Error::Invalid("URL inválida".into()))?;
+            if parsed.scheme() != "https"
+                || parsed.host().is_none()
+                || !parsed.username().is_empty()
+                || parsed.password().is_some()
+            {
+                return Err(Error::Invalid("Use um link HTTPS de download".into()));
+            }
+            self.inner
+                .manual_downloads
+                .lock()
+                .unwrap()
+                .insert(id, url.to_owned());
+        }
+        self.start(&[id])
+    }
+    pub fn unlock(&self, dir: &Path, password: Option<&str>) -> std::io::Result<()> {
+        let v = vz_vault::Vault::open(dir, password)?;
+        self.inner
+            .db
+            .lock()
+            .unwrap()
+            .attach_vault(v)
+            .map_err(std::io::Error::other)?;
+        Ok(())
+    }
+    pub fn accounts(&self) -> Vec<String> {
+        self.inner
+            .vault
+            .lock()
+            .unwrap()
+            .as_ref()
+            .map(|v| {
+                v.data
+                    .accounts
+                    .iter()
+                    .map(|a| {
+                        format!(
+                            "{} • {}",
+                            a.domain,
+                            if a.expires != 0 && a.expires < vz_core::db::now() {
+                                "expirada"
+                            } else if a.premium {
+                                "premium"
+                            } else {
+                                "comum"
+                            }
+                        )
+                    })
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+    /// Salva (ou remove, com chave vazia) a chave de um fornecedor de captcha
+    /// no cofre. Aceita `2captcha`, `anticaptcha` e `capsolver`.
+    pub fn save_captcha_key(&self, provider: &str, key: &str) -> std::io::Result<()> {
+        let id = vz_core::config::CaptchaProvider::from_id(provider.trim())
+            .and_then(|p| p.id())
+            .ok_or_else(|| std::io::Error::other("Fornecedor de captcha desconhecido."))?;
+        let mut guard = self.inner.vault.lock().unwrap();
+        let vault = guard
+            .as_mut()
+            .ok_or_else(|| std::io::Error::other("Desbloqueie o cofre antes de salvar."))?;
+        let key = key.trim();
+        let old = if key.is_empty() {
+            vault.data.captcha_keys.remove(id)
+        } else {
+            vault
+                .data
+                .captcha_keys
+                .insert(id.to_string(), key.to_string().into())
+        };
+        if let Err(e) = vault.save() {
+            match old {
+                Some(v) => {
+                    vault.data.captcha_keys.insert(id.to_string(), v);
+                }
+                None => {
+                    vault.data.captcha_keys.remove(id);
+                }
+            }
+            return Err(e);
+        }
+        Ok(())
+    }
+
+    /// Identificadores dos fornecedores que têm chave salva no cofre.
+    pub fn captcha_keys(&self) -> Vec<String> {
+        self.inner
+            .vault
+            .lock()
+            .unwrap()
+            .as_ref()
+            .map(|v| {
+                v.data
+                    .captcha_keys
+                    .iter()
+                    .filter(|(_, k)| !k.trim().is_empty())
+                    .map(|(id, _)| id.clone())
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    pub fn save_account(
+        &self,
+        host: &str,
+        cookie: &str,
+        premium: bool,
+        expires: i64,
+    ) -> std::io::Result<()> {
+        let mut guard = self.inner.vault.lock().unwrap();
+        let vault = guard
+            .as_mut()
+            .ok_or_else(|| std::io::Error::other("Desbloqueie o cofre antes de salvar."))?;
+        let host = host.trim().trim_start_matches("www.").to_ascii_lowercase();
+        if host.is_empty() {
+            if cookie.is_empty() {
+                return Err(std::io::Error::other("Informe uma senha de extração."));
+            }
+            vault.data.passwords.push(cookie.to_owned().into());
+            if let Err(e) = vault.save() {
+                vault.data.passwords.pop();
+                return Err(e);
+            }
+            return Ok(());
+        }
+        if !self.plugins().0.iter().any(|p| p.domains.contains(&host))
+            || (!cookie.is_empty() && (!cookie.contains('=') || cookie.contains(['\r', '\n'])))
+        {
+            return Err(std::io::Error::other(
+                "Confira o domínio do plugin e os cookies.",
+            ));
+        }
+        let old = vault
+            .data
+            .accounts
+            .iter()
+            .position(|a| a.domain == host)
+            .map(|i| vault.data.accounts.remove(i));
+        if !cookie.is_empty() {
+            vault.data.accounts.push(vz_vault::Account {
+                domain: host,
+                cookie: cookie.to_owned(),
+                premium,
+                expires,
+            })
+        }
+        if let Err(e) = vault.save() {
+            if !cookie.is_empty() {
+                vault.data.accounts.pop();
+            }
+            if let Some(a) = old {
+                vault.data.accounts.push(a)
+            }
+            return Err(e);
+        }
+        Ok(())
+    }
+    pub fn search(&self, q: &str) -> Result<Vec<(i64, String, String, String)>> {
+        Ok(self.inner.db.lock().unwrap().search(q)?)
+    }
+    pub fn savings(&self) -> Result<u64> {
+        Ok(self.inner.db.lock().unwrap().savings()?)
+    }
+    pub fn seconds_saved(&self) -> Result<f64> {
+        Ok(self.inner.db.lock().unwrap().seconds_saved()?)
+    }
+    pub fn statistics(&self) -> Result<Vec<vz_core::db::HostStats>> {
+        Ok(self.inner.db.lock().unwrap().statistics()?)
+    }
+    pub fn totals(&self) -> Result<[u64; 3]> {
+        Ok(self.inner.db.lock().unwrap().totals()?)
+    }
     /// Abre (ou cria) config e banco em `dir` e inicia o agendador.
     pub fn open(dir: &Path) -> Result<Self> {
         let cfg_path = dir.join("config.toml");
@@ -154,8 +348,32 @@ impl Engine {
             Some(d) => Storage::in_dir(d),
             None => Storage::in_memory(),
         });
-        let env = Arc::new(Env::new(Arc::new(Web::new(self.inner.rt.clone())), storage));
-        self.enable_plugins_with(dir, env)
+        let mut env = Env::new(Arc::new(Web::new(self.inner.rt.clone())), storage);
+        env.vault = self.inner.vault.clone();
+        let data_dir = dir.parent().unwrap_or(dir);
+        env.captcha = Some(Arc::new(captcha::EngineCaptcha::new(
+            &self.inner,
+            data_dir,
+            self.inner.rt.clone(),
+        )));
+        let env = Arc::new(env);
+        let cfg = self.config();
+        let reg = self.configure_plugins(dir, env, cfg.developer_mode)?;
+        if let (Some(url), Some(key)) = (cfg.plugin_feed, cfg.plugin_public_key) {
+            let cache = dir.with_file_name("plugins.signed.json");
+            if let Err(e) = reg.cached_release(&cache, &key) {
+                eprintln!("Catálogo em cache recusado: {e}")
+            }
+            let bus = self.inner.bus.clone();
+            let updater = reg.clone();
+            self.inner.rt.spawn(async move{
+                match updater.update_signed(url,key,cache).await{
+                    Ok(loaded)=>bus.emit(plugins_event(&vz_plugins::ReloadReport{loaded,..Default::default()})),
+                    Err(_)=>bus.emit(Event::Notice{level:NoticeLevel::Warning,text:"Falha ao atualizar o catálogo assinado. A versão instalada continua ativa.".into()})
+                }
+            });
+        }
+        Ok(reg)
     }
 
     /// Como [`Engine::enable_plugins`], com o ambiente dos plugins pronto
@@ -165,8 +383,20 @@ impl Engine {
         dir: &Path,
         env: Arc<vz_plugins::js::Env>,
     ) -> Result<Arc<vz_plugins::Registry>> {
+        self.configure_plugins(dir, env, true)
+    }
+    fn configure_plugins(
+        &self,
+        dir: &Path,
+        env: Arc<vz_plugins::js::Env>,
+        local: bool,
+    ) -> Result<Arc<vz_plugins::Registry>> {
         let reg = Arc::new(vz_plugins::Registry::new(env));
-        let mut first = reg.load_dir(dir);
+        let mut first = if local {
+            reg.load_dir(dir)
+        } else {
+            Default::default()
+        };
         // Embutido quebrado é bug do programa, mas precisa aparecer.
         for (file, err) in reg.errors() {
             if !first.errors.iter().any(|(f, _)| *f == file) {
@@ -177,12 +407,17 @@ impl Engine {
             self.inner.bus.emit(plugins_event(&first));
         }
         let bus = self.inner.bus.clone();
-        let watcher = reg
-            .watch(dir, move |r| bus.emit(plugins_event(&r)))
-            .map_err(|e| {
-                Error::Invalid(format!("não foi possível vigiar {}: {e}", dir.display()))
-            })?;
-        *self.inner.plugin_watcher.lock().unwrap() = Some(watcher);
+        let watcher = if local {
+            Some(
+                reg.watch(dir, move |r| bus.emit(plugins_event(&r)))
+                    .map_err(|e| {
+                        Error::Invalid(format!("não foi possível vigiar {}: {e}", dir.display()))
+                    })?,
+            )
+        } else {
+            None
+        };
+        *self.inner.plugin_watcher.lock().unwrap() = watcher;
         *self.inner.plugins.write().unwrap() = Some(reg.clone());
         self.set_resolver(Arc::new(plugins::PluginResolver::new(reg.clone())));
         Ok(reg)
@@ -196,6 +431,14 @@ impl Engine {
         }
     }
 
+    pub fn reload_plugins(&self, dir: &Path) {
+        if self.inner.plugin_watcher.lock().unwrap().is_none() {
+            return;
+        }
+        if let Some(r) = self.inner.plugins.read().unwrap().as_ref() {
+            self.inner.bus.emit(plugins_event(&r.load_dir(dir)));
+        }
+    }
     /// Para testes e uso embutido: config em memória.
     pub fn with(cfg: Config, db: Db) -> Self {
         Self::build(cfg, None, db)
@@ -208,6 +451,8 @@ impl Engine {
         let limiter = Arc::new(RateLimiter::new(cfg.speed_limit));
         vz_net::dns::set_fallback(cfg.dns_fallback);
         let inner = Arc::new(Inner {
+            manual_downloads: Default::default(),
+            vault: db.vault.clone(),
             db: Mutex::new(db),
             cfg: RwLock::new(cfg),
             cfg_path,
@@ -215,6 +460,8 @@ impl Engine {
             dl: Downloader::new(limiter),
             resolver: RwLock::new(Arc::new(Direct)),
             scanner: RwLock::new(Arc::new(vz_guard::Defender)),
+            browser_captcha: RwLock::new(None),
+            extracting: Default::default(),
             running: Mutex::new(HashMap::new()),
             wake: Notify::new(),
             shutdown: AtomicBool::new(false),
@@ -248,6 +495,11 @@ impl Engine {
                             depth: 0,
                         },
                     );
+                } else if let LinkState::Waiting { reason } = &l.state {
+                    // Espera pedida pelo site antes de fechar o programa.
+                    if let Some(until) = retry_deadline(reason) {
+                        spawn_retry(&self.inner, l.id, until);
+                    }
                 }
             }
         }
@@ -256,10 +508,17 @@ impl Engine {
     /// Captura automática (área de transferência, como no JDownloader): só
     /// links que um plugin reconhece ou que apontam para um arquivo.
     pub fn wants_url(&self, url: &str) -> bool {
-        self.inner.resolver.read().unwrap().accepts(url) || resolve::looks_like_file(url)
+        self.inner.resolver.read().unwrap().accepts(url)
+            || resolve::looks_like_file(url)
+            || video::supported(&host_of(url))
     }
 
     /// Troca o antivírus (testes, ou outro scanner no futuro).
+    /// Navegador interno para captchas de site (a interface fornece).
+    pub fn set_browser_captcha(&self, s: captcha::BrowserSolver) {
+        *self.inner.browser_captcha.write().unwrap() = Some(s);
+    }
+
     pub fn set_scanner(&self, s: Arc<dyn vz_guard::Scanner>) {
         *self.inner.scanner.write().unwrap() = s;
     }
@@ -322,6 +581,18 @@ impl Engine {
         package: Option<&str>,
         start: bool,
     ) -> Result<AddResult> {
+        self.add_configured(urls, package, start, None, None, None)
+    }
+
+    pub fn add_configured(
+        &self,
+        urls: &[String],
+        package: Option<&str>,
+        start: bool,
+        extract: Option<bool>,
+        password: Option<&str>,
+        video: Option<&vz_core::config::VideoPreset>,
+    ) -> Result<AddResult> {
         let cfg = self.config();
         let mut res = AddResult::default();
         let mut seen = HashSet::new();
@@ -372,6 +643,16 @@ impl Engine {
         for (label, members) in groups {
             let dest = cfg.download_dir.join(sanitize(&label));
             let pkg = db.add_package(&label, &dest)?;
+            db.set_extract(pkg.id, extract)?;
+            if let Some(preset) = video {
+                db.set_video(pkg.id, preset)?;
+            }
+            if let Some(pw) = password.filter(|v| !v.trim().is_empty()) {
+                if let Err(e) = db.set_package_password(pkg.id, Some(pw)) {
+                    db.remove_package(pkg.id)?;
+                    return Err(e.into());
+                }
+            }
             let new: Vec<NewLink> = members
                 .iter()
                 .map(|&i| NewLink {
@@ -463,6 +744,9 @@ impl Engine {
                 .map(|l| l.id)
                 .collect()
         };
+        if retry.is_empty() && password.is_some_and(|s| !s.is_empty()) {
+            extract::schedule(&self.inner, package);
+        }
         if retry.is_empty() || password.is_none_or(|p| p.trim().is_empty()) {
             return Ok(());
         }
@@ -573,6 +857,7 @@ impl Engine {
     pub fn remove(&self, ids: &[LinkId], delete_files: bool) -> Result<()> {
         let mut gone = Vec::new();
         for &id in ids {
+            self.inner.manual_downloads.lock().unwrap().remove(&id);
             {
                 let mut run = self.inner.running.lock().unwrap();
                 if let Some(r) = run.get_mut(&id) {
@@ -763,6 +1048,47 @@ fn remove_files(dest: &Path, delete_final: bool) {
     }
 }
 
+fn unix_now() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
+}
+
+/// "o site pediu espera (até 1797460000; ~60 min): motivo". O horário fica
+/// no texto para a espera continuar depois de reabrir o programa.
+fn retry_reason(until: u64, message: &str) -> String {
+    let mins = until.saturating_sub(unix_now()).div_ceil(60).max(1);
+    format!("{RETRY_REASON} (até {until}; ~{mins} min): {message}")
+}
+
+fn retry_deadline(reason: &str) -> Option<u64> {
+    retry_info(reason).map(|(until, _)| until)
+}
+
+/// Espera pedida pelo site: (horário Unix em que volta para a fila, motivo).
+pub fn retry_info(reason: &str) -> Option<(u64, &str)> {
+    let rest = reason.strip_prefix(RETRY_REASON)?.strip_prefix(" (até ")?;
+    let (until, rest) = rest.split_once(';')?;
+    let message = rest.split_once("): ").map(|(_, m)| m).unwrap_or("");
+    Some((until.parse().ok()?, message))
+}
+
+/// Volta o link para a fila quando a espera acabar (se ninguém mexeu nele).
+fn spawn_retry(inner: &Arc<Inner>, id: LinkId, until: u64) {
+    let inner = inner.clone();
+    tokio::spawn(async move {
+        let wait = until.saturating_sub(unix_now());
+        tokio::time::sleep(Duration::from_secs(wait)).await;
+        let still = inner.db.lock().unwrap().link(id).ok().is_some_and(|l| {
+            matches!(&l.state, LinkState::Waiting { reason } if retry_deadline(reason) == Some(until))
+        });
+        if still && set_state(&inner, id, LinkState::Queued).is_ok() {
+            inner.wake.notify_one();
+        }
+    });
+}
+
 fn set_state(inner: &Inner, id: LinkId, s: LinkState) -> Result<()> {
     inner.db.lock().unwrap().set_state(id, &s)?;
     inner.bus.emit(Event::StateChanged { link: id, state: s });
@@ -854,6 +1180,7 @@ fn launch(inner: &Arc<Inner>, link: Link) -> Result<()> {
 
 /// Resultado de uma tarefa, já depois da verificação.
 enum Done {
+    Captcha,
     Finished {
         size: u64,
         path: PathBuf,
@@ -868,6 +1195,8 @@ enum Done {
     Failed(String),
     /// O link pede senha (o pacote não tem, ou ela está errada).
     NeedsPassword(String),
+    /// O site pediu para voltar depois de tantos segundos.
+    RetryLater(u64, String),
 }
 
 const MB: u64 = 1024 * 1024;
@@ -906,7 +1235,7 @@ async fn run(inner: Arc<Inner>, link: Link, ctl: Control, progress: Arc<Progress
 
 /// Baixa e verifica. O link continua ocupando a vaga durante a verificação.
 async fn process(inner: &Arc<Inner>, link: &Link, ctl: &Control, progress: &Arc<Progress>) -> Done {
-    let cfg = inner.cfg.read().unwrap().clone();
+    let mut cfg = inner.cfg.read().unwrap().clone();
 
     // Duplicado antes de baixar: o site informou o hash e já temos o arquivo.
     if cfg.skip_duplicates {
@@ -924,10 +1253,31 @@ async fn process(inner: &Arc<Inner>, link: &Link, ctl: &Control, progress: &Arc<
         return Done::Failed(format!("domínio bloqueado ({d})"));
     }
     let resolver = inner.resolver.read().unwrap().clone();
-    let res = match resolver.resolve(link).await {
-        Ok(r) => r,
-        Err(PluginError::NeedsPassword(m)) => return Done::NeedsPassword(m),
-        Err(e) => return Done::Failed(e.to_string()),
+    let manual = inner.manual_downloads.lock().unwrap().remove(&link.id);
+    let mut via_ytdlp = false;
+    let res = if let Some(url) = manual {
+        resolve::Resolved {
+            url,
+            ..Default::default()
+        }
+    } else {
+        match resolver.resolve(link).await {
+            Err(PluginError::Captcha) => return Done::Captcha,
+            Ok(r) => r,
+            Err(PluginError::NeedsPassword(m)) => return Done::NeedsPassword(m),
+            Err(PluginError::RetryLater { seconds, message }) => {
+                return Done::RetryLater(seconds, message)
+            }
+            // O plugin só achou streaming: yt-dlp com a página original.
+            Err(PluginError::UseYtdlp(_)) => {
+                via_ytdlp = true;
+                resolve::Resolved {
+                    url: link.url.clone(),
+                    ..Default::default()
+                }
+            }
+            Err(e) => return Done::Failed(e.to_string()),
+        }
     };
     if let Some(d) = policy::blocked_by(&host_of(&res.url), &cfg.blocked_domains) {
         return Done::Failed(format!("o link leva a um domínio bloqueado ({d})"));
@@ -944,8 +1294,20 @@ async fn process(inner: &Arc<Inner>, link: &Link, ctl: &Control, progress: &Arc<
             .unwrap()
             .set_package_password(pkg.id, Some(pw));
     }
-    let name = res.name.clone().unwrap_or_else(|| link.name.clone());
+    let video = via_ytdlp
+        || (video::supported(&link.host)
+            && !resolver.accepts(&link.url)
+            && !resolve::looks_like_file(&link.url));
+    let mut name = if video {
+        if let Ok(Some(preset)) = inner.db.lock().unwrap().video(link.package) {
+            preset.apply(&mut cfg);
+        }
+        format!("video-{}.{}", link.id, video::container(&cfg))
+    } else {
+        res.name.clone().unwrap_or_else(|| link.name.clone())
+    };
     let site_hash = res.hash.clone();
+    let cipher = res.decrypt.clone();
     let host_max = res.max_connections.unwrap_or(u8::MAX).max(1);
     let conns = match cfg.connections {
         Connections::Auto => Conns::Auto {
@@ -962,7 +1324,8 @@ async fn process(inner: &Arc<Inner>, link: &Link, ctl: &Control, progress: &Arc<
         limit: None,
         keep_part: true,
         space: (!inner.ignore_space.lock().unwrap().contains(&link.id)).then_some(SpaceCheck {
-            extra: if cfg.extract && is_archive(&name) {
+            extra: if cipher.is_some() || (pkg.extract.unwrap_or(cfg.extract) && is_archive(&name))
+            {
                 1.0
             } else {
                 0.0
@@ -970,12 +1333,27 @@ async fn process(inner: &Arc<Inner>, link: &Link, ctl: &Control, progress: &Arc<
             margin: cfg.disk_margin_mb * MB,
         }),
     };
-    let size = match inner.dl.download(&task, progress, ctl).await {
-        Ok(Outcome::Completed { size, .. }) => size,
-        Ok(Outcome::Paused) => return Done::Paused,
-        Ok(Outcome::Cancelled) => return Done::Cancelled,
-        Err(NetError::NoSpace(s)) => return Done::NoSpace(s),
-        Err(e) => return Done::Failed(e.to_string()),
+    let mut subtitle = None;
+    let size = if video {
+        match video::download(&cfg, &link.url, &dest, ctl, progress).await {
+            Ok((size, srt, title)) => {
+                subtitle = srt;
+                // Nome final com o título do vídeo (a parte continua em `dest`).
+                if let Some(t) = title {
+                    name = format!("{t}.{}", video::container(&cfg));
+                }
+                size
+            }
+            Err(reason) => return reason,
+        }
+    } else {
+        match inner.dl.download(&task, progress, ctl).await {
+            Ok(Outcome::Completed { size, .. }) => size,
+            Ok(Outcome::Paused) => return Done::Paused,
+            Ok(Outcome::Cancelled) => return Done::Cancelled,
+            Err(NetError::NoSpace(s)) => return Done::NoSpace(s),
+            Err(e) => return Done::Failed(e.to_string()),
+        }
     };
 
     // Verificação: o arquivo ainda está como .vzpart, fora do nome final.
@@ -983,6 +1361,22 @@ async fn process(inner: &Arc<Inner>, link: &Link, ctl: &Control, progress: &Arc<
         return Done::Failed(e.to_string());
     }
     let part = vz_net::part_path(&dest);
+    // Arquivo que chega cifrado (MEGA): decifra antes de hash e antivírus.
+    if let Some(c) = cipher {
+        let p = part.clone();
+        let r = tokio::task::spawn_blocking(move || vz_guard::cipher::decrypt_file(&p, &c)).await;
+        match r {
+            Ok(Ok(())) => {}
+            Ok(Err(e @ vz_guard::cipher::DecryptError::BadMac)) => {
+                // Só descarte a transferência quando a integridade falhar.
+                let _ = std::fs::remove_file(&part);
+                let _ = std::fs::remove_file(vz_net::meta_path(&dest));
+                return Done::Failed(e.to_string());
+            }
+            Ok(Err(e)) => return Done::Failed(e.to_string()),
+            Err(e) => return Done::Failed(e.to_string()),
+        }
+    }
     let expected = link
         .expected_hash
         .clone()
@@ -1028,6 +1422,20 @@ async fn process(inner: &Arc<Inner>, link: &Link, ctl: &Control, progress: &Arc<
 
     // Aprovado: ganha o nome final, sem sobrescrever outro arquivo.
     let final_path = vz_guard::quarantine::unique_path(&pkg.dest, &vz_core::fmt::sanitize(&name));
+    if let Some(tmp) = subtitle {
+        let dest = final_path.with_extension("srt");
+        let scanner = inner.scanner.read().unwrap().clone();
+        let result = tokio::task::spawn_blocking(move || {
+            if cfg.defender_scan && scanner.scan(&tmp) != vz_guard::AvResult::Clean {
+                return Err(std::io::Error::other("o antivírus não liberou a legenda"));
+            }
+            tmp.persist_noclobber(dest).map_err(|e| e.error)
+        })
+        .await;
+        if !matches!(result, Ok(Ok(()))) {
+            inner.bus.emit(Event::Notice{level:NoticeLevel::Warning,text:"Não foi possível salvar a legenda. Confira o antivírus e se o arquivo já existe.".into()});
+        }
+    }
     if let Err(e) = std::fs::rename(&part, &final_path) {
         return Done::Failed(format!("não foi possível dar o nome final ao arquivo: {e}"));
     }
@@ -1054,7 +1462,14 @@ async fn process(inner: &Arc<Inner>, link: &Link, ctl: &Control, progress: &Arc<
                 .package(link.package)
                 .map(|p| p.password.is_some())
                 .unwrap_or(false);
-            if !has_password {
+            if !has_password
+                && !inner
+                    .vault
+                    .lock()
+                    .unwrap()
+                    .as_ref()
+                    .is_some_and(|v| !v.data.passwords.is_empty())
+            {
                 inner.bus.emit(Event::PasswordNeeded {
                     package: link.package,
                     file: final_name.clone(),
@@ -1068,7 +1483,10 @@ async fn process(inner: &Arc<Inner>, link: &Link, ctl: &Control, progress: &Arc<
         None => None,
         Some(dup) => match cfg.duplicates {
             DuplicateAction::Delete => {
-                let _ = std::fs::remove_file(&final_path);
+                if let Err(e) = std::fs::remove_file(&final_path) {
+                    return Done::Failed(format!("Não foi possível apagar a cópia: {e}"));
+                }
+                let _ = inner.db.lock().unwrap().record_savings(size);
                 return Done::Skipped(format!(
                     "idêntico a {}; a cópia nova foi apagada",
                     dup.display()
@@ -1076,10 +1494,13 @@ async fn process(inner: &Arc<Inner>, link: &Link, ctl: &Control, progress: &Arc<
             }
             DuplicateAction::Hardlink => Some(
                 match vz_guard::dupes::replace_with_hardlink(&dup, &final_path) {
-                    Ok(()) => format!(
+                    Ok(()) => {
+                        let _ = inner.db.lock().unwrap().record_savings(size);
+                        format!(
                         "{final_name} é idêntico a {}: virou um hardlink e não ocupa espaço extra",
                         dup.display()
-                    ),
+                    )
+                    }
                     Err(e) => format!(
                         "{final_name} é idêntico a {}; não deu para criar o hardlink ({e}), \
                          as duas cópias foram mantidas",
@@ -1158,6 +1579,12 @@ fn finish(
                 duration_ms: elapsed.as_millis() as u64,
             })?;
             if elapsed >= Duration::from_secs(1) && fresh >= MB {
+                db.sample_segments(
+                    &link.host,
+                    fresh,
+                    elapsed.as_secs_f64(),
+                    progress.peak_connections(),
+                )?;
                 db.record_host_speed(&link.host, false, fresh as f64 / elapsed.as_secs_f64())?;
             }
             // Marcar e conferir o pacote sob a mesma trava: se duas partes
@@ -1189,6 +1616,7 @@ fn finish(
                 });
             }
             if all_done {
+                extract::schedule(inner, link.package);
                 inner.bus.emit(Event::PackageFinished {
                     package: link.package,
                 });
@@ -1215,6 +1643,30 @@ fn finish(
         }
         Done::Paused | Done::Cancelled => set_state(inner, id, LinkState::Paused)?,
         Done::Failed(reason) => set_state(inner, id, LinkState::Failed { reason })?,
+        Done::Captcha => {
+            set_state(
+                inner,
+                id,
+                LinkState::Waiting {
+                    reason: "Captcha pendente".into(),
+                },
+            )?;
+            inner.bus.emit(Event::Notice {
+                level: NoticeLevel::Info,
+                text: format!("{} pede um captcha. Abra Contas para continuar.", link.host),
+            });
+        }
+        Done::RetryLater(seconds, message) => {
+            let until = unix_now() + seconds;
+            set_state(
+                inner,
+                id,
+                LinkState::Waiting {
+                    reason: retry_reason(until, &message),
+                },
+            )?;
+            spawn_retry(inner, id, until);
+        }
         Done::NeedsPassword(message) => {
             set_state(
                 inner,
@@ -1235,6 +1687,7 @@ fn finish(
 }
 /// Atualiza velocidades, emite progresso e grava no banco em lote.
 async fn ticker(inner: Arc<Inner>) {
+    let mut warned = HashSet::new();
     let tick = Duration::from_millis(500);
     let mut last = Instant::now();
     let mut last_save = Instant::now();
@@ -1246,6 +1699,19 @@ async fn ticker(inner: Arc<Inner>) {
         let dt = last.elapsed();
         last = Instant::now();
         let mut events = Vec::new();
+        if let Some(v) = inner.vault.lock().unwrap().as_ref() {
+            for account in &v.data.accounts {
+                if account.expires > 0
+                    && account.expires <= vz_core::db::now()
+                    && warned.insert((account.domain.clone(), account.expires))
+                {
+                    events.push(Event::Notice {
+                        level: NoticeLevel::Warning,
+                        text: format!("Conta expirada em {}", account.domain),
+                    });
+                }
+            }
+        }
         let mut batch = Vec::new();
         let mut total = 0.0;
         let active;
@@ -1417,7 +1883,7 @@ fn apply_expansion(
             name: it.name.clone().unwrap_or_else(|| name_from_url(&url)),
             url,
             size: it.size,
-            expected_hash: None,
+            expected_hash: it.hash.clone(),
         };
         match groups.iter_mut().find(|(n, _, _)| *n == pkg) {
             Some((_, pw, v)) => {
@@ -1439,7 +1905,13 @@ fn apply_expansion(
             db.add_package(&name, &cfg.download_dir.join(sanitize(&name)))?
                 .id
         };
-        if let Some(pw) = password {
+        db.set_extract(pkg_id, parent.extract)?;
+        if pkg_id != parent.id {
+            if let Some(preset) = db.video(parent.id)? {
+                db.set_video(pkg_id, &preset)?;
+            }
+        }
+        if let Some(pw) = password.or_else(|| parent.password.clone()) {
             if db.package(pkg_id)?.password.is_none() {
                 db.set_package_password(pkg_id, Some(&pw))?;
             }

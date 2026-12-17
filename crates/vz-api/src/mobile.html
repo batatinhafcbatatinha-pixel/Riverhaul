@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Vazão • Downloads</title>
+<style>
+:root{color-scheme:light dark;font:16px system-ui;accent-color:#138762}
+body{max-width:46rem;margin:auto;padding:1rem}
+h1{font-size:1.4rem}p,small{font-size:.88rem;opacity:.85}
+form,header,article{display:flex;align-items:center;gap:.6rem}
+header{justify-content:space-between}input,button{font:inherit;padding:.7rem;border-radius:6px;border:1px solid #80808080}
+input,div{flex:1;min-width:0;overflow-wrap:anywhere}article{border-bottom:1px solid #80808055;padding:1rem 0}
+progress{width:100%;height:.6rem;display:block;margin:.5rem 0}
+form button{background:#12694f;color:white}small{font-variant-numeric:tabular-nums}
+</style>
+<header><h1>Vazão</h1><button id="exit">Desconectar</button></header>
+<form><input type="url" placeholder="https://…" required aria-label="Link"><button>Adicionar</button></form>
+<p role="status"></p><main></main>
+<script>
+const info=document.querySelector('p'), list=document.querySelector('main'), form=document.querySelector('form')
+let token=sessionStorage.getItem('token'),busy=false
+async function request(path,body){
+ const response=await fetch(path,{method:body===undefined?'GET':'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify(body)})
+ if(!response.ok)throw Error(response.status===401?'Leia um novo QR no computador.':'Falha na solicitação ('+response.status+')')
+ return response.json()
+}
+function element(tag,text){const el=document.createElement(tag);el.textContent=text;return el}
+async function refresh(){
+ if(busy)return
+ busy=true
+ try{
+ const rows=await request('/downloads')
+ info.textContent=rows.length+' itens na fila e no coletor'
+ list.replaceChildren(...rows.map(row=>{
+ const article=element('article',''),div=element('div',row.name),bar=element('progress','')
+ if(row.size)bar.value=row.done/row.size
+ const state=row.state.state
+ const label=({finished:'Concluído',failed:'Falhou',queued:'Na fila',paused:'Pausado',downloading:'Baixando',collected:'Coletado',verifying:'Verificando',waiting:'Aguardando'})[state]||state
+ div.append(bar,element('small',label+' · '+(row.done/1048576).toFixed(1)+' MiB · '+(row.speed/1048576).toFixed(1)+' MiB/s'))
+ article.append(div)
+ if(['queued','downloading','paused','failed','collected'].includes(state)){
+ const pause=['queued','downloading'].includes(state),btn=element('button',pause?'Pausar':'Iniciar')
+ btn.onclick=()=>request('/downloads/'+row.id+'/'+(pause?'pause':'start'),{}).then(refresh).catch(show)
+ article.append(btn)
+ }
+ return article
+ }))
+ }catch(e){show(e)}finally{busy=false}
+}
+function show(e){info.textContent=e.message}
+form.onsubmit=async e=>{e.preventDefault();try{await request('/links',{urls:[form.elements[0].value]});form.reset();await refresh()}catch(e){show(e)}}
+document.querySelector('#exit').onclick=()=>{sessionStorage.clear();location.reload()}
+async function init(){
+ const code=location.hash.slice(1)
+ history.replaceState(null,'','/')
+ if(code){token=await request('/pair',code);sessionStorage.setItem('token',token)}
+ if(!token)throw Error('Leia o QR de pareamento no computador.')
+ await refresh()
+ setInterval(()=>{if(!document.hidden)refresh()},3000)
+}
+init().catch(show)
+</script></html>

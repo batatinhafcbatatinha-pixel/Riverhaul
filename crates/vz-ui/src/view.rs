@@ -155,6 +155,7 @@ pub fn plugin_row(p: &vz_engine::vz_plugins::PluginInfo) -> PluginRow {
         version: p.version.as_str().into(),
         origin: match p.source {
             Source::Builtin => "embutido".into(),
+            Source::Signed => "assinado".into(),
             Source::File(_) => "pasta de plugins".into(),
         },
         domains: p.domains.join(", ").into(),
@@ -195,7 +196,12 @@ pub fn plugins_message(
     (!parts.is_empty()).then(|| (parts.join(" · "), false))
 }
 
+#[cfg(test)]
 pub fn settings_from(c: &Config) -> Settings {
+    settings_from_with_keys(c, &[])
+}
+
+pub fn settings_from_with_keys(c: &Config, captcha_keys: &[String]) -> Settings {
     let connections = match c.connections {
         Connections::Auto => 0,
         Connections::Fixed(n) => match n {
@@ -228,6 +234,15 @@ pub fn settings_from(c: &Config) -> Settings {
         autostart: c.autostart,
         watch_clipboard: c.watch_clipboard,
         extract: c.extract,
+        api_enabled: c.api_enabled,
+        developer_mode: c.developer_mode,
+        video_height: c.video_height.into(),
+        video_codec: c.video_codec.into(),
+        video_container: c.video_container.into(),
+        video_audio: c.video_audio.as_str().into(),
+        video_subtitles: c.video_subtitles.as_str().into(),
+        video_srt: c.video_srt,
+        click_n_load: c.click_n_load,
         verify_hash: c.verify_hash,
         defender: c.defender_scan,
         duplicates: match c.duplicates {
@@ -240,6 +255,30 @@ pub fn settings_from(c: &Config) -> Settings {
         dns_fallback: c.dns_fallback,
         notify_finished: c.notify_finished,
         notify_failed: c.notify_failed,
+        quiet: c.quiet,
+        notify_file: c.notify_file,
+        notify_captcha: c.notify_captcha,
+        notify_space: c.notify_space,
+        notify_account: c.notify_account,
+        workers: match c.extract_workers {
+            vz_engine::vz_core::config::ExtractWorkers::Fixed(n) => n.into(),
+            _ => 0,
+        },
+        archive_action: if c.trash_archives_after_extract {
+            1
+        } else if c.delete_archives_after_extract {
+            2
+        } else {
+            0
+        },
+        captcha_provider: c.captcha_provider.index() as i32,
+        captcha_ocr: c.captcha_ocr,
+        captcha_browser: c.captcha_browser,
+        captcha_key: "".into(),
+        captcha_key_set: c
+            .captcha_provider
+            .id()
+            .is_some_and(|id| captcha_keys.iter().any(|k| k == id)),
     }
 }
 
@@ -262,7 +301,15 @@ pub fn status_text(v: &LinkView) -> String {
     match &v.link.state {
         LinkState::Collected => "Coletado".into(),
         LinkState::Queued => "Na fila".into(),
-        LinkState::Waiting { reason } => format!("Aguardando: {reason}"),
+        LinkState::Waiting { reason } => match vz_engine::retry_info(reason) {
+            Some((until, message)) => {
+                let at = chrono::DateTime::from_timestamp(until as i64, 0)
+                    .map(|t| t.with_timezone(&chrono::Local).format("%H:%M").to_string())
+                    .unwrap_or_default();
+                format!("Aguardando até {at}: {message}")
+            }
+            None => format!("Aguardando: {reason}"),
+        },
         LinkState::Downloading if v.connections > 1 => {
             format!("Baixando · {} conexões", v.connections)
         }
@@ -407,9 +454,16 @@ mod tests {
             connections: Connections::Fixed(8),
             speed_limit: Some(3 * 1024 * 1024),
             max_parallel: 0,
+            captcha_provider: vz_engine::vz_core::config::CaptchaProvider::TwoCaptcha,
+            captcha_ocr: true,
             ..Config::default()
         };
-        let s = settings_from(&c);
+        let s = settings_from_with_keys(&c, &["2captcha".into()]);
+        assert_eq!(s.captcha_provider, 1);
+        assert!(s.captcha_ocr);
+        assert!(s.captcha_key_set);
+        assert_eq!(s.captcha_key, "");
+        assert!(!settings_from(&c).captcha_key_set);
         assert_eq!(s.duplicates, 0);
         assert_eq!(s.blocked_domains, "");
         assert_eq!(s.connections, 4);

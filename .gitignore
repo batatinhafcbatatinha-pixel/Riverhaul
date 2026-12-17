@@ -3,3 +3,7 @@
 *.vzpart
 *.vzpart.json
 .env
+vault.bin
+api.token
+remote.key
+*.vzdec

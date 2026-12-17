@@ -7,9 +7,22 @@ license.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+trash="5"
+reqwest={version="0.12",default-features=false,features=["json","rustls-tls","stream"]}
+serde_json.workspace=true
+base64 = "0.22"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp", "bmp"] }
+ocrs = { version = "0.14", default-features = false, features = ["onnx"] }
+rten = { version = "0.28", default-features = false, features = ["onnx_format"] }
+url="2"
+vz-vault = { path = "../vz-vault" }
+tempfile.workspace = true
+zip = { version = "2", default-features = false, features = ["deflate"] }
+walkdir = "2"
+sysinfo = { version="0.37", default-features=false, features=["system"] }
 async-trait = "0.1"
 thiserror.workspace = true
-tokio = { version = "1", features = ["rt", "macros", "time", "sync"] }
+tokio = { version = "1", features = ["rt", "macros", "time", "sync", "process", "io-util"] }
 vz-core = { path = "../vz-core" }
 vz-guard = { path = "../vz-guard" }
 vz-net = { path = "../vz-net" }

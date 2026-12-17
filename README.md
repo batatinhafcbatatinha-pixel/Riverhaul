@@ -1,15 +1,18 @@
 # Vazão
 
-> Nome provisório. **Fase atual:** 5, o porte dos plugins do JDownloader. As fases 0 (base), 1 (motor), 2 (interface), 3 (segurança) e 4 (plugins) estão prontas. Para criar um plugin, veja [PLUGINS.md](docs/PLUGINS.md). Veja o [roadmap](docs/ARQUITETURA.md#20-roadmap).
+> Nome provisório. O trabalho nas fases 5 a 11 está em andamento. Veja o [guia de uso e validação](docs/USO.md), o [guia de plugins](docs/PLUGINS.md) e o [roadmap](docs/ARQUITETURA.md#20-roadmap).
 
 ## Desenvolvimento
 
 Precisa do Rust (toolchain MSVC) e do Visual Studio Build Tools com o workload "C++".
 
 ```powershell
+cargo build --workspace
 cargo test --all
 cargo clippy --all-targets -- -D warnings
 ```
+
+Execute `target\debug\vazao.exe`. O mesmo build gera `vz.exe` para a API local e `jd-port.exe` para analisar plugins Java.
 
 Gerenciador de downloads para desktop escrito em **Rust** com interface em **Slint**. Os objetivos são:
 

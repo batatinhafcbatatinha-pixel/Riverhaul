@@ -165,10 +165,9 @@ export component DownloadsPage inherits Rectangle {
         HorizontalLayout {
             padding: 12px;
             padding-left: 16px;
-            spacing: 4px;
+            spacing: 1px;
             height: 52px;
-            ToolButton { text: "Adicionar links"; primary: true; clicked => { root.add(); } }
-            Rectangle { width: 8px; }
+            ToolButton { text: "Adicionar"; tip: "Adicionar links"; primary: true; clicked => { root.add(); } }
             ToolButton { text: root.collector ? "Baixar selecionados" : "Iniciar"; enabled: root.has-selection; clicked => { root.start-selected(); } }
             if !root.collector: ToolButton { text: "Pausar"; enabled: root.has-selection; clicked => { root.pause-selected(); } }
             ToolButton { text: "Remover"; enabled: root.has-selection; clicked => { root.remove-selected(); } }

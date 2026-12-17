@@ -21,6 +21,82 @@ fn all_builtins_load() {
 }
 
 #[test]
+fn vikingfile_resolves_turnstile_with_service_or_waits_manual() {
+    use crate::captcha::{CaptchaSolve, Challenge};
+    use std::sync::{Arc, Mutex};
+    struct FixedCaptcha {
+        token: String,
+        seen: Arc<Mutex<Vec<Challenge>>>,
+    }
+    impl CaptchaSolve for FixedCaptcha {
+        fn solve(&self, challenge: &Challenge) -> Result<String, String> {
+            self.seen.lock().unwrap().push(challenge.clone());
+            Ok(self.token.clone())
+        }
+    }
+    const URL: &str = "https://vikingfile.com/f/63iKJ151as";
+    let page = r#"<script>turnstile.render('#captcha', { sitekey: '0x4AAAAAAAgbsMNBuk2d3Qp6' });</script>
+        <a id="download-link" class="button hidden">Generating download link</a>"#;
+    let http = Fake::default()
+        .json(
+            "https://vikingfile.com/api/check-file",
+            r#"[{"exist":true,"name":"f-1.mp4"}]"#,
+        )
+        .page(URL, 200, page)
+        .post(
+            URL,
+            200,
+            &[("content-type", "application/json")],
+            r#"{"link":"https://vik1ngf1le.online/d/abc/f-1.mp4"}"#,
+        );
+    let seen_requests = http.seen.clone();
+    let mut env = env_with(http);
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    Arc::get_mut(&mut env).unwrap().captcha = Some(Arc::new(FixedCaptcha {
+        token: "token-123".into(),
+        seen: seen.clone(),
+    }));
+    let src = SOURCES
+        .iter()
+        .find(|(f, _)| *f == "vikingfile.js")
+        .unwrap()
+        .1;
+    let p = JsPlugin::load("vikingfile.js", src, env).unwrap();
+    let r = p.resolve_blocking(&link(URL)).unwrap();
+    assert_eq!(r.url, "https://vik1ngf1le.online/d/abc/f-1.mp4");
+    assert_eq!(r.name.as_deref(), Some("f-1.mp4"));
+    match &seen.lock().unwrap()[0] {
+        Challenge::Turnstile {
+            site_key, page_url, ..
+        } => {
+            assert_eq!(site_key, "0x4AAAAAAAgbsMNBuk2d3Qp6");
+            assert_eq!(page_url, URL);
+        }
+        other => panic!("{other:?}"),
+    }
+    let reqs = seen_requests.lock().unwrap();
+    let post = reqs.last().unwrap();
+    assert_eq!(post.method, "POST");
+    assert_eq!(
+        post.body.as_deref(),
+        Some(&b"cf-turnstile-response=token-123"[..])
+    );
+
+    // Sem serviço configurado, o link espera a janela manual.
+    let http = Fake::default()
+        .json(
+            "https://vikingfile.com/api/check-file",
+            r#"[{"exist":true,"name":"f-1.mp4"}]"#,
+        )
+        .page(URL, 200, page);
+    let p = plugin("vikingfile.js", http);
+    assert_eq!(
+        p.resolve_blocking(&link(URL)).unwrap_err(),
+        PluginError::Captcha
+    );
+}
+
+#[test]
 fn pixeldrain_file_and_list() {
     let http = Fake::default()
         .json(
@@ -62,6 +138,47 @@ fn pixeldrain_file_and_list() {
         matches!(e, PluginError::Failed(ref m) if m.contains("indisponível")),
         "{e:?}"
     );
+}
+
+#[test]
+fn pixeldrain_prefers_bypass_mirror() {
+    let http = Fake::default()
+        .json(
+            "https://pixeldrain.com/api/file/abc123/info",
+            r#"{"success":true,"name":"filme.mkv","size":1024,"hash_sha256":"ab12"}"#,
+        )
+        .with(
+            "https://cdn.pixeldrain.eu.cc/abc123",
+            302,
+            &[("location", "https://cdn34.pixeldrain.eu.cc/api/file/abc123")],
+            "",
+        )
+        .json(
+            "https://cdn.pixeldrain.eu.cc/proxy-api/filesystem/D1",
+            r#"{"path":[{"name":"Pasta","type":"dir"}],"base_index":0,"children":[
+              {"type":"file","name":"a b.zip","file_size":10},
+              {"type":"file","name":".search_index.gz"},{"type":"dir","name":"sub"}]}"#,
+        );
+    let p = plugin("pixeldrain.js", http);
+    let r = p
+        .resolve_blocking(&link("https://pixeldrain.com/u/abc123"))
+        .unwrap();
+    assert_eq!(r.url, "https://cdn.pixeldrain.eu.cc/abc123");
+    assert_eq!(r.max_connections, Some(1), "o espelho não aceita Range");
+    assert_eq!(
+        r.hash.unwrap().hex,
+        "ab12",
+        "o hash oficial confere o espelho"
+    );
+
+    assert!(p.expands("https://pixeldrain.com/d/D1"));
+    let items = p
+        .expand_blocking(&link("https://pixeldrain.com/d/D1"))
+        .unwrap();
+    assert_eq!(items.len(), 1);
+    assert_eq!(items[0].url, "https://pixeldrain.com/d/D1/a%20b.zip");
+    assert_eq!(items[0].package.as_deref(), Some("Pasta"));
+    assert!(p.accepts(&items[0].url) && !p.expands(&items[0].url));
 }
 
 #[test]
@@ -246,17 +363,118 @@ async fn live() {
         Arc::new(Web::new(tokio::runtime::Handle::current())),
         Arc::new(Storage::in_memory()),
     ));
-    for (file, src) in SOURCES {
-        let id = file.trim_end_matches(".js").to_ascii_uppercase();
+    let registry = crate::Registry::new(env);
+    let client = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(30))
+        .user_agent(crate::http::USER_AGENT)
+        .build()
+        .unwrap();
+    let mut checked = 0;
+    for info in registry.list() {
+        let id = info.id.to_ascii_uppercase();
         let Ok(url) = std::env::var(format!("VAZAO_LIVE_{id}")) else {
             continue;
         };
-        let p = JsPlugin::load(file, src, env.clone()).unwrap();
+        let p = registry.find(&url).expect("URL sem plugin");
+        assert_eq!(info.id, p.manifest().id);
         let l = link(&url);
         if p.expands(&url) {
-            println!("{file}: {:#?}", p.expand(&l).await);
+            let items = match p.expand(&l).await {
+                Ok(items) => items,
+                Err(e) => panic!("{id}: falha ao ler a lista: {e:?}"),
+            };
+            if std::env::var_os("VAZAO_LIVE_DEBUG").is_some() {
+                println!("{id}: {items:#?}");
+            }
+            assert!(!items.is_empty(), "{id}: lista inválida");
+            for item in items {
+                assert!(
+                    item.url.starts_with("http://") || item.url.starts_with("https://"),
+                    "{id}: item inválido: {}",
+                    item.url
+                );
+            }
         } else {
-            println!("{file}: {:#?}", p.resolve(&l).await);
+            let resolved = match p.resolve(&l).await {
+                Ok(r) => r,
+                Err(e) => panic!("{id}: falha ao resolver: {e:?}"),
+            };
+            if std::env::var_os("VAZAO_LIVE_DEBUG").is_some() {
+                println!("{id}: {resolved:#?}");
+            }
+            assert!(
+                resolved.url.starts_with("http://") || resolved.url.starts_with("https://"),
+                "{id}: URL resolvida inválida: {}",
+                resolved.url
+            );
+            let mut req = client.get(resolved.url).header("Range", "bytes=0-1023");
+            for (k, v) in resolved.headers {
+                req = req.header(k, v);
+            }
+            let Ok(mut response) = req.send().await else {
+                panic!("{id}: falha na transferência")
+            };
+            assert!(
+                response.status().is_success(),
+                "{id}: HTTP {}",
+                response.status()
+            );
+            assert!(
+                response
+                    .chunk()
+                    .await
+                    .is_ok_and(|c| c.is_some_and(|s| !s.is_empty())),
+                "{id}: sem dados"
+            );
         }
+        checked += 1;
+        println!("{id}: OK");
+    }
+    assert!(
+        checked > 0,
+        "Configure pelo menos uma URL pública em VAZAO_LIVE_<ID>"
+    );
+}
+
+#[test]
+fn mega_files_and_folders() {
+    // Vetores gerados com OpenSSL, chaves e IV zerados.
+    let reply = r#"[{"g":"https://cdn.test/data","at":"Ie13lY-2IRIiEOxwAhV5ZzoJIM2EwH2M5CHUiD2u6lI","f":[
+        {"h":"root0000","t":1,"k":"u:ZulL1O-KLDuITPpZyjQrLg","a":"luCB1gghcqPHY5KM4HsW5qQGYYdapiGbmtT5fgEFhGI"},
+        {"h":"sub00000","p":"root0000","t":1,"k":"u:ZulL1O-KLDuITPpZyjQrLg","a":"Gasw1v5YWgGcuWaxxWbCC--EXQxs50CySqAfir1r9Yg"},
+        {"h":"file0000","p":"sub00000","t":0,"s":42,"k":"u:ZulL1O-KLDuITPpZyjQrLmbpS9Tviiw7iEz6Wco0Ky4","a":"Ie13lY-2IRIiEOxwAhV5ZzoJIM2EwH2M5CHUiD2u6lI"}
+    ]}]"#;
+    let http = Fake::default()
+        .json("https://g.api.mega.co.nz/cs?id=0", reply)
+        .json("https://g.api.mega.co.nz/cs?id=0&n=share000", reply);
+    let src = SOURCES.iter().find(|(f, _)| *f == "mega.js").unwrap().1;
+    let src = src.replace("Math.random()", "0");
+    let p = JsPlugin::load("mega.js", &src, env_with(http)).unwrap();
+    let key = "A".repeat(43);
+    let folder = format!("https://mega.nz/folder/share000#{}", &key[..22]);
+    let old = format!("https://mega.co.nz/#F!share000!{}", &key[..22]);
+    let file = format!("{folder}/file/file0000");
+    for url in [
+        format!("https://mega.io/file/file0000#{key}"),
+        format!("https://mega.nz/#!file0000!{key}"),
+        file.clone(),
+        format!("{old}?file0000"),
+    ] {
+        assert!(p.accepts(&url) && !p.expands(&url));
+        let r = p.resolve_blocking(&link(&url)).unwrap();
+        assert_eq!(r.name.as_deref(), Some("ação.zip"));
+        assert_eq!(r.decrypt.unwrap().mega_mac, Some([0; 8]));
+    }
+    for (url, package) in [
+        (folder.clone(), "Raiz/Sub"),
+        (old.clone(), "Raiz/Sub"),
+        (format!("{folder}/folder/sub00000"), "Sub"),
+        (format!("{old}!sub00000"), "Sub"),
+    ] {
+        assert!(p.expands(&url));
+        let items = p.expand_blocking(&link(&url)).unwrap();
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0].url, file);
+        assert_eq!(items[0].package.as_deref(), Some(package));
     }
 }

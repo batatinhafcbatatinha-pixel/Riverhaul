@@ -11,7 +11,7 @@ use std::time::Duration;
 
 /// Navegador comum: muitos sites recusam clientes que não parecem um.
 pub const USER_AGENT: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 \
-                              (KHTML, like Gecko) Chrome/131.0 Safari/537.36";
+                              (KHTML, like Gecko) Chrome/143.0 Safari/537.36";
 
 /// Corpo máximo lido de uma resposta (o plugin lê páginas, não arquivos).
 pub const MAX_BODY: usize = 8 * 1024 * 1024;
@@ -44,6 +44,7 @@ pub trait Http: Send + Sync {
 
 /// Sequência de requisições de uma chamada (compartilha cookies).
 pub trait Session {
+    fn seed_cookie(&mut self, _domain: &str, _cookie: &str) {}
     fn send(&mut self, req: Request) -> Result<Response, String>;
 
     /// Cookies que o downloader deve mandar para `url`.
@@ -175,6 +176,14 @@ fn is_local_ip(ip: IpAddr) -> bool {
 }
 
 impl Session for WebSession {
+    fn seed_cookie(&mut self, domain: &str, cookie: &str) {
+        if let Ok(url) = reqwest::Url::parse(&format!("https://{domain}/")) {
+            for pair in cookie.split(';').map(str::trim).filter(|s| s.contains('=')) {
+                self.jar
+                    .add_cookie_str(&format!("{pair}; Path=/; Secure; HttpOnly"), &url);
+            }
+        }
+    }
     fn send(&mut self, req: Request) -> Result<Response, String> {
         self.count += 1;
         if self.count > MAX_REQUESTS {
@@ -191,8 +200,16 @@ impl Session for WebSession {
         let method = reqwest::Method::from_bytes(req.method.to_ascii_uppercase().as_bytes())
             .map_err(|_| format!("método HTTP inválido: {}", req.method))?;
         let client = self.client(req.follow_redirects)?;
-        let mut rb = client.request(method, url);
+        let mut rb = client.request(method, url.clone());
         for (k, v) in &req.headers {
+            // Cookie do plugin entra no jar da sessão: vale nas próximas
+            // requisições e não apaga os cookies que o site já definiu.
+            if k.eq_ignore_ascii_case("cookie") {
+                for pair in v.split(';').map(str::trim).filter(|p| p.contains('=')) {
+                    self.jar.add_cookie_str(&format!("{pair}; Path=/"), &url);
+                }
+                continue;
+            }
             rb = rb.header(k.as_str(), v.as_str());
         }
         if let Some(b) = req.body {

@@ -64,6 +64,17 @@ const MIGRATIONS: &[&str] = &[
     "#,
     // v2: senha do pacote
     "ALTER TABLE packages ADD COLUMN password TEXT;",
+    include_str!("search.sql"),
+    "ALTER TABLE packages ADD COLUMN password_ref TEXT;",
+    "CREATE TABLE failed_attempts(host TEXT PRIMARY KEY,total INTEGER NOT NULL);
+     CREATE TRIGGER count_failed AFTER UPDATE OF state ON links WHEN new.state='failed' AND old.state!='failed' BEGIN
+       INSERT INTO failed_attempts VALUES(new.host,1) ON CONFLICT(host) DO UPDATE SET total=total+1;
+     END;
+     CREATE TABLE savings(bytes INTEGER NOT NULL);
+     INSERT INTO savings VALUES(0);",
+    "CREATE TABLE segment_stats(host TEXT PRIMARY KEY, single_bytes INTEGER NOT NULL DEFAULT 0,
+        single_seconds REAL NOT NULL DEFAULT 0, saved_seconds REAL NOT NULL DEFAULT 0);",
+    "ALTER TABLE packages ADD COLUMN video_preset TEXT;",
 ];
 
 pub fn now() -> i64 {
@@ -96,13 +107,25 @@ pub struct Finished {
 
 pub struct Db {
     conn: Connection,
+    pub vault: std::sync::Arc<std::sync::Mutex<Option<vz_vault::Vault>>>,
+    persistent: bool,
+}
+
+#[derive(serde::Serialize)]
+pub struct HostStats {
+    pub host: String,
+    pub completed: u64,
+    pub failed: u64,
+    pub bytes: u64,
+    pub bps: f64,
+    pub success_percent: f64,
 }
 
 const LINK_COLS: &str = "id, package_id, url, host, name, size, done, state, reason, priority, \
                          position, added_at, hash_algo, hash_hex, \
-                         (SELECT password FROM packages WHERE packages.id = links.package_id)";
+                         (SELECT coalesce(vault_password(password_ref),password) FROM packages WHERE packages.id = links.package_id)";
 
-const PACKAGE_COLS: &str = "id, name, dest, priority, position, added_at, extract, password";
+const PACKAGE_COLS: &str = "id, name, dest, priority, position, added_at, extract, coalesce(vault_password(password_ref),password)";
 
 fn link_from_row(r: &Row) -> rusqlite::Result<Link> {
     let algo: Option<String> = r.get(12)?;
@@ -146,7 +169,14 @@ impl Db {
         let conn = Connection::open(path)?;
         conn.pragma_update(None, "journal_mode", "WAL")?;
         conn.pragma_update(None, "synchronous", "NORMAL")?;
-        Self::init(conn)
+        let mut db = Self::init(conn)?;
+        db.persistent = true;
+        if let Some(dir) = path.parent() {
+            if let Ok(v) = vz_vault::Vault::open(dir, None) {
+                db.attach_vault(v)?;
+            }
+        }
+        Ok(db)
     }
 
     pub fn open_in_memory() -> Result<Self> {
@@ -156,9 +186,47 @@ impl Db {
     fn init(conn: Connection) -> Result<Self> {
         conn.pragma_update(None, "foreign_keys", true)?;
         conn.busy_timeout(std::time::Duration::from_secs(5))?;
-        let mut db = Self { conn };
+        let vault = std::sync::Arc::new(std::sync::Mutex::new(None::<vz_vault::Vault>));
+        let secrets = vault.clone();
+        conn.create_scalar_function(
+            "vault_password",
+            1,
+            rusqlite::functions::FunctionFlags::SQLITE_DIRECTONLY,
+            move |ctx| {
+                let key: Option<String> = ctx.get(0)?;
+                Ok(key.and_then(|k| {
+                    secrets
+                        .lock()
+                        .unwrap()
+                        .as_ref()?
+                        .data
+                        .packages
+                        .get(&k)
+                        .map(|s| s.to_string())
+                }))
+            },
+        )?;
+        let mut db = Self {
+            conn,
+            vault,
+            persistent: false,
+        };
         db.migrate()?;
         Ok(db)
+    }
+    pub fn attach_vault(&self, v: vz_vault::Vault) -> Result<()> {
+        *self.vault.lock().unwrap() = Some(v);
+        let mut stmt = self
+            .conn
+            .prepare("SELECT id,password FROM packages WHERE password IS NOT NULL")?;
+        let legacy = stmt
+            .query_map([], |r| Ok((PackageId(r.get(0)?), r.get::<_, String>(1)?)))?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        drop(stmt);
+        for (id, pw) in legacy {
+            self.set_package_password(id, Some(&pw))?
+        }
+        Ok(())
     }
 
     fn migrate(&mut self) -> Result<()> {
@@ -172,6 +240,90 @@ impl Db {
             tx.commit()?;
         }
         Ok(())
+    }
+
+    pub fn search(&self, query: &str) -> Result<Vec<(i64, String, String, String)>> {
+        let filter=match query.trim().to_lowercase().as_str(){
+            "falhou"=>Some("s.state='failed'"),
+            "hoje"=>Some("date(coalesce(l.added_at,h.finished_at),'unixepoch','localtime')=date('now','localtime')"),
+            "> 1 gb"=>Some("coalesce(l.size,h.size)>1073741824"),
+            _=>None
+        };
+        if let Some(condition) = filter {
+            let mut stmt=self.conn.prepare(&format!("SELECT s.rowid,s.name,s.host,s.state FROM search_index s LEFT JOIN links l ON l.id=s.rowid LEFT JOIN history h ON h.id=-s.rowid WHERE {condition} ORDER BY coalesce(l.added_at,h.finished_at) DESC LIMIT 500"))?;
+            let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?;
+            return Ok(rows.collect::<rusqlite::Result<_>>()?);
+        }
+        let terms = query
+            .split_whitespace()
+            .take(32)
+            .map(|s| format!("\"{}\"*", s.replace('"', "\"\"")))
+            .collect::<Vec<_>>()
+            .join(" AND ");
+        if terms.is_empty() {
+            return Ok(vec![]);
+        }
+        let mut stmt=self.conn.prepare("SELECT rowid,name,host,state FROM search_index WHERE search_index MATCH ? ORDER BY rank LIMIT 500")?;
+        let rows = stmt.query_map([terms], |r| {
+            Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    pub fn record_savings(&self, n: u64) -> Result<()> {
+        self.conn.execute("UPDATE savings SET bytes=bytes+?", [n])?;
+        Ok(())
+    }
+    pub fn sample_segments(&self, host: &str, bytes: u64, seconds: f64, peak: usize) -> Result<()> {
+        if peak == 1 {
+            self.conn.execute("INSERT INTO segment_stats(host,single_bytes,single_seconds) VALUES(?1,?2,?3)
+              ON CONFLICT(host) DO UPDATE SET single_bytes=single_bytes+?2,single_seconds=single_seconds+?3",params![host,bytes,seconds])?;
+        } else if peak > 1 {
+            self.conn.execute("UPDATE segment_stats SET saved_seconds=saved_seconds+max(0,?2*single_seconds/single_bytes-?3)
+              WHERE host=?1 AND single_bytes>0",params![host,bytes,seconds])?;
+        }
+        Ok(())
+    }
+    pub fn seconds_saved(&self) -> Result<f64> {
+        Ok(self.conn.query_row(
+            "SELECT coalesce(sum(saved_seconds),0) FROM segment_stats",
+            [],
+            |r| r.get(0),
+        )?)
+    }
+    pub fn savings(&self) -> Result<u64> {
+        Ok(self
+            .conn
+            .query_row("SELECT bytes FROM savings", [], |r| r.get(0))?)
+    }
+    pub fn statistics(&self) -> Result<Vec<HostStats>> {
+        let mut stmt = self.conn.prepare(
+            "WITH hosts AS (SELECT host FROM history UNION SELECT host FROM failed_attempts)
+            SELECT hosts.host,count(h.id),coalesce(f.total,0),coalesce(sum(h.size),0),
+            coalesce(1000.0*sum(h.size)/nullif(sum(h.duration_ms),0),0) FROM hosts
+            LEFT JOIN history h USING(host) LEFT JOIN failed_attempts f USING(host)
+            GROUP BY hosts.host ORDER BY sum(h.size) DESC",
+        )?;
+        let rows = stmt.query_map([], |r| {
+            let completed: u64 = r.get(1)?;
+            let failed: u64 = r.get(2)?;
+            Ok(HostStats {
+                host: r.get(0)?,
+                completed,
+                failed,
+                bytes: r.get(3)?,
+                bps: r.get(4)?,
+                success_percent: 100. * completed as f64 / (completed + failed).max(1) as f64,
+            })
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+    pub fn totals(&self) -> Result<[u64; 3]> {
+        Ok(self.conn.query_row("WITH files AS (SELECT size,date(finished_at,'unixepoch','localtime') d FROM history)
+            SELECT coalesce(sum(size) FILTER(WHERE d=date('now','localtime')),0),
+            coalesce(sum(size) FILTER(WHERE d>=date('now','localtime','-6 days')),0),
+            coalesce(sum(size) FILTER(WHERE d>=date('now','localtime','start of month')),0) FROM files",
+            [],|r|Ok([r.get(0)?,r.get(1)?,r.get(2)?]))?)
     }
 
     pub fn schema_version(&self) -> Result<usize> {
@@ -215,9 +367,64 @@ impl Db {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
+    pub fn set_extract(&self, id: PackageId, enabled: Option<bool>) -> Result<()> {
+        self.conn.execute(
+            "UPDATE packages SET extract=? WHERE id=?",
+            params![enabled, id.0],
+        )?;
+        Ok(())
+    }
+    pub fn set_video(&self, id: PackageId, preset: &crate::config::VideoPreset) -> Result<()> {
+        self.conn.execute(
+            "UPDATE packages SET video_preset=? WHERE id=?",
+            params![serde_json::to_string(preset)?, id.0],
+        )?;
+        Ok(())
+    }
+    pub fn video(&self, id: PackageId) -> Result<Option<crate::config::VideoPreset>> {
+        let value: Option<String> = self.conn.query_row(
+            "SELECT video_preset FROM packages WHERE id=?",
+            [id.0],
+            |r| r.get(0),
+        )?;
+        Ok(value.map(|s| serde_json::from_str(&s)).transpose()?)
+    }
     /// Senha do pacote (vazia = sem senha).
     pub fn set_package_password(&self, id: PackageId, password: Option<&str>) -> Result<()> {
         let pw = password.map(str::trim).filter(|p| !p.is_empty());
+        if self.persistent {
+            let old: Option<String> = self.conn.query_row(
+                "SELECT password_ref FROM packages WHERE id=?",
+                [id.0],
+                |r| r.get(0),
+            )?;
+            if pw.is_none() && old.is_none() {
+                return Ok(());
+            }
+            let mut guard = self.vault.lock().unwrap();
+            let v = guard.as_mut().ok_or_else(|| {
+                std::io::Error::other("Desbloqueie o cofre para alterar a senha do pacote.")
+            })?;
+            let key: String = self
+                .conn
+                .query_row("SELECT hex(randomblob(16))", [], |r| r.get(0))?;
+            if let Some(value) = pw {
+                v.data.packages.insert(key.clone(), value.to_owned().into());
+                if let Err(e) = v.save() {
+                    v.data.packages.remove(&key);
+                    return Err(e.into());
+                }
+            }
+            self.conn.execute(
+                "UPDATE packages SET password=NULL,password_ref=?2 WHERE id=?1",
+                params![id.0, pw.map(|_| &key)],
+            )?;
+            if let Some(k) = old {
+                v.data.packages.remove(&k);
+                v.save()?;
+            }
+            return Ok(());
+        }
         let n = self.conn.execute(
             "UPDATE packages SET password = ?2 WHERE id = ?1",
             params![id.0, pw],
@@ -487,6 +694,66 @@ mod tests {
         let db = Db::open_in_memory().unwrap();
         let p = db.add_package("Pacote", Path::new("C:/dl")).unwrap();
         (db, p)
+    }
+
+    #[test]
+    fn search_tracks_changes() {
+        let (mut db, p) = setup();
+        let l = db
+            .add_links(
+                p.id,
+                &[nl("https://demo.test/file", "Ação.zip", Some(2 << 30))],
+                LinkState::Queued,
+            )
+            .unwrap()
+            .remove(0);
+        for q in ["acao", "demo", "hoje", "> 1 GB", "queued"] {
+            assert_eq!(db.search(q).unwrap().len(), 1)
+        }
+        db.set_state(
+            l.id,
+            &LinkState::Failed {
+                reason: "erro".into(),
+            },
+        )
+        .unwrap();
+        assert_eq!(db.search("falhou").unwrap().len(), 1);
+        assert_eq!(db.statistics().unwrap()[0].failed, 1);
+        db.record_savings(1024).unwrap();
+        assert_eq!(db.savings().unwrap(), 1024);
+        db.sample_segments("demo", 1000, 10., 1).unwrap();
+        db.sample_segments("demo", 2000, 5., 4).unwrap();
+        assert_eq!(db.seconds_saved().unwrap(), 15.);
+        assert!(db.search("queued").unwrap().is_empty());
+        db.remove_links(&[l.id]).unwrap();
+        assert!(db.search("acao").unwrap().is_empty());
+        assert_eq!(db.totals().unwrap(), [0; 3]);
+    }
+
+    #[test]
+    fn vault_package_reopen() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("db.sqlite");
+        let db = Db::open(&path).unwrap();
+        db.attach_vault(vz_vault::Vault::open(dir.path(), Some("master")).unwrap())
+            .unwrap();
+        let pkg = db.add_package("p", dir.path()).unwrap();
+        db.set_package_password(pkg.id, Some("segredo")).unwrap();
+        let stored: Option<String> = db
+            .conn
+            .query_row("SELECT password FROM packages", [], |r| r.get(0))
+            .unwrap();
+        assert!(stored.is_none());
+        drop(db);
+        let db = Db::open(&path).unwrap();
+        assert!(db.package(pkg.id).unwrap().password.is_none());
+        assert!(db.set_package_password(pkg.id, Some("wrong")).is_err());
+        db.attach_vault(vz_vault::Vault::open(dir.path(), Some("master")).unwrap())
+            .unwrap();
+        assert_eq!(
+            db.package(pkg.id).unwrap().password.as_deref(),
+            Some("segredo")
+        );
     }
 
     #[test]

@@ -12,6 +12,12 @@ export struct Settings {
     connections: int,
     // MB/s; vazio = sem limite
     speed-limit: string,
+    // faixa de horário com outro limite (hora local)
+    schedule-on: bool,
+    schedule-from: int,
+    schedule-to: int,
+    // MB/s dentro da faixa; vazio = sem limite
+    schedule-limit: string,
     theme: int,
     autostart: bool,
     watch-clipboard: bool,
@@ -112,7 +118,7 @@ export component SettingsPage inherits Rectangle {
             }
             filter := LineEdit {placeholder-text:root.plugins-only?"Pesquisar plugins e domínios":"Pesquisar configurações"; }
 
-            if !root.plugins-only && root.matches(filter.text,"downloads pasta destino subpasta modelo variáveis paralelo conexões velocidade coletar capturar links área transferência"): Section {
+            if !root.plugins-only && root.matches(filter.text,"downloads horário madrugada agenda faixa pasta destino subpasta modelo variáveis paralelo conexões velocidade coletar capturar links área transferência"): Section {
                 title: "Downloads";
                 FormRow {
                     label: "Pasta de destino";
@@ -149,6 +155,25 @@ export component SettingsPage inherits Rectangle {
                     label: "Limite de velocidade (MB/s)";
                     hint: "Deixe vazio para não limitar. Vale na hora.";
                     LineEdit { width: 120px; placeholder-text: "sem limite"; text <=> root.s.speed-limit; input-type: decimal; }
+                }
+                FormRow {
+                    label: "Outro limite numa faixa de horário";
+                    hint: "Por exemplo, sem limite das 0h às 7h. A faixa pode passar da meia-noite.";
+                    Toggle { y: (parent.height - self.height) / 2; checked <=> root.s.schedule-on; }
+                }
+                if root.s.schedule-on: FormRow {
+                    label: "Faixa e limite";
+                    hint: "Hora local, do início (inclusive) ao fim. Limite vazio: sem limite nesse horário.";
+                    HorizontalLayout {
+                        spacing: 6px;
+                        Text { text: "das"; color: Theme.muted; font-size: Theme.fs-small; vertical-alignment: center; }
+                        SpinBox { width: 68px; minimum: 0; maximum: 23; value <=> root.s.schedule-from; }
+                        Text { text: "h às"; color: Theme.muted; font-size: Theme.fs-small; vertical-alignment: center; }
+                        SpinBox { width: 68px; minimum: 0; maximum: 23; value <=> root.s.schedule-to; }
+                        Text { text: "h"; color: Theme.muted; font-size: Theme.fs-small; vertical-alignment: center; }
+                        LineEdit { width: 90px; placeholder-text: "sem limite"; text <=> root.s.schedule-limit; input-type: decimal; }
+                        Text { text: "MB/s"; color: Theme.muted; font-size: Theme.fs-small; vertical-alignment: center; }
+                    }
                 }
                 FormRow {
                     label: "Começar assim que coletar";

@@ -339,6 +339,15 @@ impl Db {
             .query_row("SELECT date('now','localtime')", [], |r| r.get(0))?)
     }
 
+    /// Hora local (0–23), para a faixa de limite de velocidade.
+    pub fn local_hour(&self) -> Result<u8> {
+        Ok(self.conn.query_row(
+            "SELECT CAST(strftime('%H','now','localtime') AS INTEGER)",
+            [],
+            |r| r.get(0),
+        )?)
+    }
+
     // ---------- pacotes ----------
 
     pub fn add_package(&self, name: &str, dest: &Path) -> Result<Package> {

@@ -14,6 +14,10 @@ A tela **Plugins** mostra o catálogo, a origem e a versão de cada plugin. Pesq
 
 O catálogo inicial contém 31 módulos JavaScript e 19 configurações nativas em `crates/vz-plugins/src/templates.json`. A escolha das configurações usa famílias de URLs compatíveis. A lista não representa uma classificação de popularidade. Os modelos de repositório tratam arquivos públicos individuais.
 
+## Limite de velocidade
+
+O limite global vale na hora para todos os downloads, inclusive os do yt-dlp. Em **Configurações → Downloads** dá para definir outro limite numa faixa de horário, como sem limite das 0h às 7h. A faixa usa a hora local, pode passar da meia-noite e é conferida a cada 30 segundos. A barra lateral mostra o limite em vigor.
+
 ## Contas e captchas
 
 Em **Contas**, use **Desbloquear** com a senha mestra ou deixe em branco para o perfil do Windows. A primeira gravação define o método. A senha mestra usa Argon2id. O método do Windows protege a chave via DPAPI. O conteúdo é cifrado com XChaCha20-Poly1305. Guarde uma cópia da senha mestra. O aplicativo não tem recuperação de senha.

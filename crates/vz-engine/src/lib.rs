@@ -632,13 +632,18 @@ impl Engine {
             *c = c.clone().normalized();
             c.clone()
         };
-        self.inner.dl.limiter().set_rate(cfg.speed_limit);
+        apply_speed_schedule(&self.inner, &cfg);
         vz_net::dns::set_fallback(cfg.dns_fallback);
         if let Some(p) = &self.inner.cfg_path {
             cfg.save(p)?;
         }
         self.inner.wake.notify_one();
         Ok(())
+    }
+
+    /// Limite em vigor agora (com a faixa de horário aplicada).
+    pub fn current_speed_limit(&self) -> Option<u64> {
+        self.inner.dl.limiter().rate()
     }
 
     pub fn set_speed_limit(&self, bps: Option<u64>) -> Result<()> {
@@ -1055,7 +1060,7 @@ impl Engine {
             .map(|v| v.link.remaining().unwrap_or(0))
             .collect();
         let cfg = self.config();
-        let bps = match (speed > 0.0, cfg.speed_limit) {
+        let bps = match (speed > 0.0, self.current_speed_limit()) {
             (true, _) => speed,
             (false, Some(l)) => l as f64,
             (false, None) => return Ok(f),
@@ -1424,6 +1429,8 @@ async fn process(inner: &Arc<Inner>, link: &Link, ctl: &Control, progress: &Arc<
     };
     let mut subtitle = None;
     let size = if video {
+        // O yt-dlp recebe o limite em vigor (faixa de horário incluída).
+        cfg.speed_limit = inner.dl.limiter().rate();
         match video::download(&cfg, &link.url, &dest, ctl, progress).await {
             Ok((size, srt, title)) => {
                 subtitle = srt;
@@ -1774,14 +1781,36 @@ fn finish(
     }
     Ok(())
 }
+/// Aplica ao limitador o limite que vale na hora local.
+fn apply_speed_schedule(inner: &Inner, cfg: &Config) {
+    let rate = match cfg.speed_schedule {
+        Some(_) => match inner.db.lock().unwrap().local_hour() {
+            Ok(h) => cfg.effective_speed_limit(h),
+            Err(_) => cfg.speed_limit,
+        },
+        None => cfg.speed_limit,
+    };
+    let limiter = inner.dl.limiter();
+    if limiter.rate() != rate {
+        limiter.set_rate(rate);
+    }
+}
+
 /// Atualiza velocidades, emite progresso e grava no banco em lote.
 async fn ticker(inner: Arc<Inner>) {
     let mut warned = HashSet::new();
     let tick = Duration::from_millis(500);
     let mut last = Instant::now();
     let mut last_save = Instant::now();
+    // A faixa de horário do limite é conferida a cada 30 s (e logo no início).
+    let mut last_schedule: Option<Instant> = None;
     loop {
         tokio::time::sleep(tick).await;
+        if last_schedule.is_none_or(|t| t.elapsed() >= Duration::from_secs(30)) {
+            last_schedule = Some(Instant::now());
+            let cfg = inner.cfg.read().unwrap().clone();
+            apply_speed_schedule(&inner, &cfg);
+        }
         if inner.shutdown.load(Ordering::SeqCst) && inner.running.lock().unwrap().is_empty() {
             return;
         }

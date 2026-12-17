@@ -44,6 +44,30 @@ fn default_disk_busy() -> u8 {
     90
 }
 
+/// Faixa do dia com outro limite de velocidade, como "sem limite de
+/// madrugada". `from_hour` a `to_hour` (0–23, hora local) pode virar a
+/// meia-noite: 22 → 6 vale das 22h às 5h59.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SpeedSchedule {
+    pub from_hour: u8,
+    pub to_hour: u8,
+    /// Limite dentro da faixa, em bytes/s; ausente = sem limite.
+    #[serde(default)]
+    pub limit: Option<u64>,
+}
+
+impl SpeedSchedule {
+    /// A hora (0–23) está dentro da faixa? Início igual ao fim = nunca.
+    pub fn contains(&self, hour: u8) -> bool {
+        let (from, to, h) = (self.from_hour % 24, self.to_hour % 24, hour % 24);
+        match from.cmp(&to) {
+            std::cmp::Ordering::Equal => false,
+            std::cmp::Ordering::Less => (from..to).contains(&h),
+            std::cmp::Ordering::Greater => h >= from || h < to,
+        }
+    }
+}
+
 /// O que fazer quando o arquivo baixado é idêntico (mesmo SHA-256) a um
 /// já baixado antes.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -151,6 +175,8 @@ pub struct Config {
     pub connections: Connections,
     /// Limite global em bytes/s; `None` = sem limite.
     pub speed_limit: Option<u64>,
+    /// Faixa de horário com outro limite (substitui `speed_limit` nela).
+    pub speed_schedule: Option<SpeedSchedule>,
     pub sort: SortKey,
     /// Começar a baixar assim que o link é coletado.
     pub autostart: bool,
@@ -214,6 +240,7 @@ impl Default for Config {
             max_parallel: 5,
             connections: Connections::Auto,
             speed_limit: None,
+            speed_schedule: None,
             sort: SortKey::Manual,
             autostart: false,
             watch_clipboard: true,
@@ -263,6 +290,14 @@ impl Default for Config {
 }
 
 impl Config {
+    /// Limite que vale na hora local `hour` (0–23), com a faixa de horário.
+    pub fn effective_speed_limit(&self, hour: u8) -> Option<u64> {
+        match self.speed_schedule {
+            Some(s) if s.contains(hour) => s.limit,
+            _ => self.speed_limit,
+        }
+    }
+
     /// Vagas de download; `None` = sem limite.
     pub fn parallel_slots(&self) -> Option<usize> {
         (self.max_parallel > 0).then_some(self.max_parallel as usize)
@@ -289,6 +324,13 @@ impl Config {
         }
         if self.speed_limit == Some(0) {
             self.speed_limit = None;
+        }
+        if let Some(s) = &mut self.speed_schedule {
+            s.from_hour %= 24;
+            s.to_hour %= 24;
+            if s.limit == Some(0) {
+                s.limit = None;
+            }
         }
         let mut seen = std::collections::HashSet::new();
         self.blocked_domains = std::mem::take(&mut self.blocked_domains)
@@ -324,6 +366,24 @@ impl Config {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn speed_schedule_windows() {
+        let night = SpeedSchedule { from_hour: 22, to_hour: 6, limit: None };
+        assert!(night.contains(23) && night.contains(0) && night.contains(5));
+        assert!(!night.contains(6) && !night.contains(12) && !night.contains(21));
+        let day = SpeedSchedule { from_hour: 9, to_hour: 18, limit: Some(1) };
+        assert!(day.contains(9) && day.contains(17) && !day.contains(18));
+        assert!(!SpeedSchedule { from_hour: 3, to_hour: 3, limit: None }.contains(3));
+        let c = Config {
+            speed_limit: Some(500),
+            speed_schedule: Some(night),
+            ..Config::default()
+        };
+        assert_eq!(c.effective_speed_limit(2), None);
+        assert_eq!(c.effective_speed_limit(14), Some(500));
+        assert_eq!(Config::default().effective_speed_limit(2), None);
+    }
 
     #[test]
     fn old_auto_workers_gain_disk_target() {

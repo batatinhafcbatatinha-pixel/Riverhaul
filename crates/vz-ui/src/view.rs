@@ -302,6 +302,13 @@ pub fn plugins_message(
 }
 
 #[cfg(test)]
+/// Bytes/s → "3,0" (MB/s com vírgula); sem limite → vazio.
+fn limit_text(limit: Option<u64>) -> String {
+    limit
+        .map(|b| format!("{:.1}", b as f64 / 1024.0 / 1024.0).replace('.', ","))
+        .unwrap_or_default()
+}
+
 pub fn settings_from(c: &Config) -> Settings {
     settings_from_with_keys(c, &[])
 }
@@ -339,11 +346,11 @@ pub fn settings_from_with_keys(c: &Config, captcha_keys: &[String]) -> Settings 
         },
         unlimited_parallel: c.max_parallel == 0,
         connections,
-        speed_limit: c
-            .speed_limit
-            .map(|b| format!("{:.1}", b as f64 / 1024.0 / 1024.0).replace('.', ","))
-            .unwrap_or_default()
-            .into(),
+        speed_limit: limit_text(c.speed_limit).into(),
+        schedule_on: c.speed_schedule.is_some(),
+        schedule_from: c.speed_schedule.map_or(0, |s| s.from_hour.into()),
+        schedule_to: c.speed_schedule.map_or(7, |s| s.to_hour.into()),
+        schedule_limit: limit_text(c.speed_schedule.and_then(|s| s.limit)).into(),
         theme: match c.theme {
             Theme::System => 0,
             Theme::Light => 1,
@@ -592,6 +599,8 @@ mod tests {
         assert_eq!(s.max_parallel, 5);
         assert_eq!(s.speed_limit.as_str(), "3,0");
         assert_eq!(parse_limit(&s.speed_limit), Ok(Some(3 * 1024 * 1024)));
+        assert!(!s.schedule_on);
+        assert_eq!((s.schedule_from, s.schedule_to, s.schedule_limit.as_str()), (0, 7, ""));
         assert_eq!((s.workers, s.auto_cpu, s.auto_ram_gb, s.auto_disk), (0, 70, 2, 90));
         let fixed = Config { extract_workers: ExtractWorkers::Fixed(3), ..Config::default() };
         assert_eq!((settings_from(&fixed).workers, settings_from(&fixed).auto_disk), (3, 90));

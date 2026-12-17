@@ -827,6 +827,21 @@ fn wire_callbacks(
                     return;
                 }
             };
+            let schedule = if s.schedule_on {
+                match view::parse_limit(&s.schedule_limit) {
+                    Ok(l) => Some(vz_engine::vz_core::config::SpeedSchedule {
+                        from_hour: s.schedule_from.clamp(0, 23) as u8,
+                        to_hour: s.schedule_to.clamp(0, 23) as u8,
+                        limit: l,
+                    }),
+                    Err(msg) => {
+                        toast(&ui, msg, true);
+                        return;
+                    }
+                }
+            } else {
+                None
+            };
             let r = engine.update_config(|c| {
                 c.download_dir = s.download_dir.as_str().into();
                 c.package_dir = s.package_dir.trim().to_string();
@@ -840,6 +855,7 @@ fn wire_callbacks(
                     Some(n) => Connections::Fixed(n),
                 };
                 c.speed_limit = limit;
+                c.speed_schedule = schedule;
                 c.theme = match s.theme {
                     1 => ThemeMode::Light,
                     2 => ThemeMode::Dark,
@@ -1500,7 +1516,8 @@ fn refresh(
     ui.set_finish_text(view::finish_text(&forecast, active + queued).into());
     ui.set_free_text(view::free_space(&cfg.download_dir).into());
     ui.set_limit_text(
-        cfg.speed_limit
+        engine
+            .current_speed_limit()
             .map(|l| format!("Limite: {}", view::speed_text(l as f64)))
             .unwrap_or_default()
             .into(),

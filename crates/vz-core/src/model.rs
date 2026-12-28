@@ -176,6 +176,9 @@ pub struct Link {
     /// Momento em que entrou no programa (Unix, segundos).
     pub added_at: i64,
     pub expected_hash: Option<Checksum>,
+    /// Limite só deste link, em bytes/s (além do global).
+    #[serde(default)]
+    pub speed_limit: Option<u64>,
     /// Senha do pacote (para o site ou para o arquivo compactado). Vem do
     /// pacote; não é gravada no link.
     #[serde(default, skip_serializing)]
@@ -280,6 +283,7 @@ mod tests {
             position: 0,
             added_at: 0,
             expected_hash: None,
+            speed_limit: None,
             password: None,
         };
         assert_eq!(l.remaining(), Some(150));

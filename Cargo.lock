@@ -6334,6 +6334,7 @@ dependencies = [
  "i-slint-renderer-software",
  "once_cell",
  "pin-weak",
+ "raw-window-handle",
  "slint-macros",
  "vtable",
 ]
@@ -7755,6 +7756,7 @@ dependencies = [
  "fs2",
  "notify-rust",
  "png",
+ "raw-window-handle",
  "regex",
  "rfd",
  "serde_json",
@@ -7766,6 +7768,8 @@ dependencies = [
  "url",
  "vz-api",
  "vz-engine",
+ "windows 0.61.3",
+ "windows-core 0.61.2",
  "wry",
  "zeroize",
 ]

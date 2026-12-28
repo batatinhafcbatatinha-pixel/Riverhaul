@@ -53,6 +53,11 @@ async fn cli_to_disk() {
     let list = cli(dir.path(), &["search", "demo"]).await;
     assert_eq!(list[0]["name"], "demo.txt");
     let id = list[0]["id"].as_i64().unwrap();
+    cli(dir.path(), &["bottom", &id.to_string()]).await;
+    cli(dir.path(), &["limit", &id.to_string(), "1,5"]).await;
+    let limited = cli(dir.path(), &["downloads"]).await;
+    assert_eq!(limited[0]["speed_limit"], 1_572_864);
+    cli(dir.path(), &["limit", &id.to_string(), "0"]).await;
     cli(dir.path(), &["start", &id.to_string()]).await;
     tokio::time::timeout(Duration::from_secs(10), async {
         while cli(dir.path(), &["downloads"]).await[0]["state"]["state"] != "finished" {

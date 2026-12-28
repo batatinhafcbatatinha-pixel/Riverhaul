@@ -77,6 +77,7 @@ export component AccountsPage inherits Rectangle {
     callback unlock(string);
     callback save-account(string, string, bool, string);
     callback login(string, bool);
+    callback import-cookies(string, bool);
     callback captcha-open();
     callback captcha-continue(string);
     callback check(string);
@@ -212,6 +213,7 @@ export component AccountsPage inherits Rectangle {
                     premium := CheckBox { text: "Conta premium"; enabled: root.unlocked; }
                     Rectangle { horizontal-stretch: 1; }
                     ToolButton { danger: true; text: "Remover conta"; enabled: root.unlocked && domain.text != ""; clicked => { root.save-account(domain.text, "", false, ""); } }
+                    ToolButton { outline: true; text: "Importar cookies.txt…"; enabled: root.unlocked && domain.text != ""; clicked => { root.import-cookies(domain.text, premium.checked); } }
                     if root.web-login: ToolButton { outline: true; text: "Entrar pelo site…"; enabled: root.unlocked && domain.text != ""; clicked => { root.login(domain.text, premium.checked); } }
                     ToolButton {
                         outline: true;

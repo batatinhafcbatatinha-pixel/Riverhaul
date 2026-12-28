@@ -143,6 +143,133 @@
         ]
       }
     },
+    "/downloads/{id}/top": {
+      "post": {
+        "summary": "Move para o início da fila e passa para a ordem manual.",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Token inválido"
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ]
+      }
+    },
+    "/downloads/{id}/up": {
+      "post": {
+        "summary": "Sobe uma posição (dentro do pacote, ou o pacote inteiro se ele só tem este link).",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Token inválido"
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ]
+      }
+    },
+    "/downloads/{id}/down": {
+      "post": {
+        "summary": "Desce uma posição.",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Token inválido"
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ]
+      }
+    },
+    "/downloads/{id}/bottom": {
+      "post": {
+        "summary": "Move para o fim da fila.",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Token inválido"
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ]
+      }
+    },
+    "/downloads/{id}/limit": {
+      "patch": {
+        "summary": "Limite de velocidade só deste link, em bytes por segundo; null tira o limite.",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Token inválido"
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "integer",
+                "minimum": 1,
+                "nullable": true
+              }
+            }
+          }
+        }
+      }
+    },
     "/queue/order": {
       "patch": {
         "responses": {
@@ -163,6 +290,7 @@
                   "manual",
                   "remaining_asc",
                   "remaining_desc",
+                  "eta",
                   "host",
                   "added_asc",
                   "added_desc",

@@ -133,6 +133,7 @@ pub(crate) fn link(url: &str) -> Link {
         position: 0,
         added_at: 0,
         expected_hash: None,
+        speed_limit: None,
         password: None,
     }
 }

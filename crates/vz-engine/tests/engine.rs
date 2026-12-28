@@ -9,7 +9,7 @@ use vz_engine::vz_core::config::{Config, DuplicateAction};
 use vz_engine::vz_core::db::Db;
 use vz_engine::vz_core::events::Event;
 use vz_engine::vz_core::model::{LinkId, LinkState};
-use vz_engine::vz_core::order::SortKey;
+use vz_engine::vz_core::order::{Shift, SortKey};
 use vz_engine::Engine;
 
 fn data(size: usize, seed: &str) -> Vec<u8> {
@@ -218,6 +218,60 @@ async fn start_now_skips_the_queue() {
     // Chamar de novo não abre uma segunda transferência do mesmo link.
     assert_eq!(e.start_now(&[ids[1]]).unwrap(), 0);
     e.pause_all().unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn shift_switches_to_manual_order() {
+    let dir = tempfile::tempdir().unwrap();
+    let e = engine(dir.path(), |c| c.sort = SortKey::Name);
+    let urls: Vec<String> = ["c", "a", "b"]
+        .iter()
+        .map(|n| format!("https://exemplo.org/{n}.bin"))
+        .collect();
+    let r = e.add_links(&urls, Some("pacote"), false).unwrap();
+    let b = r.packages[0].1[2];
+    let names = || -> Vec<String> {
+        let views = e.snapshot().unwrap();
+        views.into_iter().map(|v| v.link.name).collect()
+    };
+    assert_eq!(names(), ["a.bin", "b.bin", "c.bin"]);
+    // Parte da ordem que estava na tela, não da ordem de chegada.
+    e.shift(&[b], Shift::Up).unwrap();
+    assert_eq!(names(), ["b.bin", "a.bin", "c.bin"]);
+    assert_eq!(e.config().sort, SortKey::Manual);
+    e.shift(&[b], Shift::Bottom).unwrap();
+    assert_eq!(names(), ["a.bin", "c.bin", "b.bin"]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn link_limit_applies_and_lifts_while_downloading() {
+    let base = server().await;
+    let dir = tempfile::tempdir().unwrap();
+    let e = engine(dir.path(), |_| {});
+    let r = e
+        .add_links(
+            &[
+                format!("{base}/4000000/a.bin"),
+                format!("{base}/4000000/b.bin"),
+            ],
+            Some("p"),
+            false,
+        )
+        .unwrap();
+    let (slow, free) = (r.packages[0].1[0], r.packages[0].1[1]);
+    e.set_link_limit(&[slow], Some(200 * 1024)).unwrap();
+    e.start_all().unwrap();
+    // Só o link limitado fica para trás (sozinho levaria uns 20 s).
+    wait_until("o livre termina", || state(&e, free) == LinkState::Finished).await;
+    assert_eq!(state(&e, slow), LinkState::Downloading);
+    let t = Instant::now();
+    e.set_link_limit(&[slow], None).unwrap();
+    wait_until("o limitado termina", || {
+        state(&e, slow) == LinkState::Finished
+    })
+    .await;
+    assert!(t.elapsed() < Duration::from_secs(10));
+    assert_eq!(e.link(slow).unwrap().speed_limit, None);
 }
 
 #[tokio::test(flavor = "multi_thread")]

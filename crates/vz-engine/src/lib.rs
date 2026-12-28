@@ -5,6 +5,7 @@
 //! vagas e limites por host, e publica tudo no barramento de eventos.
 
 pub mod captcha;
+pub mod cookies;
 pub mod diskload;
 pub mod dlc;
 mod extract;
@@ -26,6 +27,7 @@ use vz_core::config::{Config, Connections, DuplicateAction};
 use vz_core::db::{Db, Finished, NewLink};
 use vz_core::events::{Bus, Event, NoticeLevel};
 use vz_core::fmt::{file_dest, sanitize};
+use vz_core::log;
 use vz_core::model::{host_of, Checksum, Link, LinkId, LinkState, Package, PackageId, Priority};
 use vz_core::order::{self, SortKey};
 use vz_core::speed::{simulate_queue, SpeedMeter};
@@ -105,6 +107,8 @@ struct Running {
     host: String,
     started: Instant,
     start_done: u64,
+    /// Limite só deste link; pode mudar com o download em andamento.
+    limiter: Arc<RateLimiter>,
     /// Remover do banco quando a tarefa terminar (Some(apagar arquivos)).
     remove_after: Option<bool>,
 }
@@ -419,7 +423,7 @@ impl Engine {
         let db = Db::open(&dir.join("vazao.db"))?;
         let e = Self::build(cfg, Some(cfg_path), db);
         if let Err(err) = e.enable_plugins(&dir.join("plugins"), Some(dir.join("plugin-data"))) {
-            eprintln!("plugins desativados: {err}");
+            log::error(format!("plugins desativados: {err}"));
         }
         Ok(e)
     }
@@ -438,6 +442,10 @@ impl Engine {
         });
         let mut env = Env::new(Arc::new(Web::new(self.inner.rt.clone())), storage);
         env.vault = self.inner.vault.clone();
+        env.log = Arc::new(|id, msg| {
+            eprintln!("[plugin {id}] {msg}");
+            log::info(format!("[plugin {id}] {msg}"));
+        });
         let data_dir = dir.parent().unwrap_or(dir);
         env.captcha = Some(Arc::new(captcha::EngineCaptcha::new(
             &self.inner,
@@ -450,7 +458,7 @@ impl Engine {
         if let (Some(url), Some(key)) = (cfg.plugin_feed, cfg.plugin_public_key) {
             let cache = dir.with_file_name("plugins.signed.json");
             if let Err(e) = reg.cached_release(&cache, &key) {
-                eprintln!("Catálogo em cache recusado: {e}")
+                log::warn(format!("catálogo em cache recusado: {e}"))
             }
             let bus = self.inner.bus.clone();
             let updater = reg.clone();
@@ -534,7 +542,9 @@ impl Engine {
 
     fn build(cfg: Config, cfg_path: Option<PathBuf>, db: Db) -> Self {
         if let Err(e) = db.recover_interrupted() {
-            eprintln!("não foi possível recuperar downloads interrompidos: {e}");
+            log::error(format!(
+                "não foi possível recuperar downloads interrompidos: {e}"
+            ));
         }
         let limiter = Arc::new(RateLimiter::new(cfg.speed_limit));
         vz_net::dns::set_fallback(cfg.dns_fallback);
@@ -1010,6 +1020,75 @@ impl Engine {
         Ok(())
     }
 
+    /// Move links na ordem manual (início, para cima, para baixo, fim) e
+    /// passa a fila para a ordem manual, partindo da ordem que estava em uso.
+    /// Coletor e fila são listas separadas na tela: um não conta para o outro.
+    pub fn shift(&self, ids: &[LinkId], to: order::Shift) -> Result<()> {
+        let chosen: HashSet<LinkId> = ids.iter().copied().collect();
+        {
+            let mut links = self.inner.db.lock().unwrap().links()?;
+            sort_links(&self.inner, &mut links, self.config().sort);
+            let collected = |l: &Link| l.state == LinkState::Collected;
+            let Some(side) = links.iter().find(|l| chosen.contains(&l.id)).map(collected) else {
+                return Ok(());
+            };
+            let same: Vec<Link> = links
+                .iter()
+                .filter(|l| collected(l) == side)
+                .cloned()
+                .collect();
+            let mut moved = order::shift(&same, &chosen, to).into_iter();
+            let all: Vec<LinkId> = links
+                .iter()
+                .map(|l| {
+                    if collected(l) == side {
+                        moved.next().unwrap_or(l.id)
+                    } else {
+                        l.id
+                    }
+                })
+                .collect();
+            self.inner.db.lock().unwrap().reorder(&all)?;
+        }
+        self.set_sort(SortKey::Manual)
+    }
+
+    /// Limite só destes links, em bytes/s (`None` = só o global). Vale na
+    /// hora, inclusive para o que já está baixando (menos yt-dlp, que recebe
+    /// o limite ao começar).
+    pub fn set_link_limit(&self, ids: &[LinkId], bps: Option<u64>) -> Result<()> {
+        let bps = bps.filter(|b| *b > 0);
+        {
+            let db = self.inner.db.lock().unwrap();
+            for &id in ids {
+                db.set_link_limit(id, bps)?;
+            }
+        }
+        let run = self.inner.running.lock().unwrap();
+        for r in ids.iter().filter_map(|id| run.get(id)) {
+            r.limiter.set_rate(bps);
+        }
+        Ok(())
+    }
+
+    /// Grava em `logs/` o que acontece com os downloads. Quem abre o programa
+    /// liga antes o arquivo com [`vz_core::log::init`].
+    pub fn log_events(&self) {
+        let mut rx = self.subscribe();
+        let weak = Arc::downgrade(&self.inner);
+        self.inner.rt.spawn(async move {
+            loop {
+                let ev = match rx.recv().await {
+                    Ok(ev) => ev,
+                    Err(broadcast::error::RecvError::Lagged(_)) => continue,
+                    Err(broadcast::error::RecvError::Closed) => return,
+                };
+                let Some(inner) = weak.upgrade() else { return };
+                log_event(&inner, &ev);
+            }
+        });
+    }
+
     /// "Baixar agora": prioridade alta e início imediato, mesmo com todas
     /// as vagas de download ocupadas. O limite por host continua valendo: se
     /// o site já está no máximo, o link fica no topo da fila. Devolve quantos
@@ -1062,7 +1141,7 @@ impl Engine {
     /// Lista na ordem em que serão baixados, com dados ao vivo.
     pub fn snapshot(&self) -> Result<Vec<LinkView>> {
         let mut links = self.inner.db.lock().unwrap().links()?;
-        order::sort(&mut links, self.config().sort);
+        sort_links(&self.inner, &mut links, self.config().sort);
         // Chute por host, uma consulta por host, antes de travar `running`.
         let mut guesses: HashMap<String, Option<f64>> = HashMap::new();
         {
@@ -1299,7 +1378,7 @@ fn schedule(inner: &Arc<Inner>) -> Result<()> {
     if slots == 0 {
         return Ok(());
     }
-    order::sort(&mut links, cfg.sort);
+    sort_links(inner, &mut links, cfg.sort);
     let resolver = inner.resolver.read().unwrap().clone();
     let picks: Vec<Link> = order::pick_next(&links, slots, |h| {
         let cap = resolver.host_slots(h).unwrap_or(usize::MAX);
@@ -1315,6 +1394,23 @@ fn schedule(inner: &Arc<Inner>) -> Result<()> {
     Ok(())
 }
 
+/// Ordena a fila. "Menor tempo" usa a velocidade típica de cada host.
+fn sort_links(inner: &Inner, links: &mut [Link], key: SortKey) {
+    if key != SortKey::Eta {
+        return order::sort(links, key);
+    }
+    let db = inner.db.lock().unwrap();
+    let mut known: HashMap<String, Option<f64>> = HashMap::new();
+    order::sort_by_time(links, |host| {
+        if let Some(s) = known.get(host) {
+            return *s;
+        }
+        let s = db.host_speed_guess(host, false, 10).ok().flatten();
+        known.insert(host.to_owned(), s);
+        s
+    });
+}
+
 fn launch(inner: &Arc<Inner>, link: Link) -> Result<()> {
     let r = Running {
         ctl: Control::new(),
@@ -1324,6 +1420,7 @@ fn launch(inner: &Arc<Inner>, link: Link) -> Result<()> {
         host: link.host.clone(),
         started: Instant::now(),
         start_done: link.done,
+        limiter: Arc::new(RateLimiter::new(link.speed_limit)),
         remove_after: None,
     };
     let (ctl, progress) = (r.ctl.clone(), r.progress.clone());
@@ -1482,12 +1579,18 @@ async fn process(inner: &Arc<Inner>, link: &Link, ctl: &Control, progress: &Arc<
         Connections::Fixed(n) => Conns::Fixed(n.min(host_max)),
     };
     let dest = file_dest(&pkg.dest, &name);
+    let limiter = inner
+        .running
+        .lock()
+        .unwrap()
+        .get(&link.id)
+        .map(|r| r.limiter.clone());
     let task = Task {
         url: res.url,
         headers: res.headers,
         dest: dest.clone(),
         conns,
-        limit: None,
+        limit: limiter.clone(),
         keep_part: true,
         space: (!inner.ignore_space.lock().unwrap().contains(&link.id)).then_some(SpaceCheck {
             extra: if cipher.is_some() || (pkg.extract.unwrap_or(cfg.extract) && is_archive(&name))
@@ -1501,8 +1604,12 @@ async fn process(inner: &Arc<Inner>, link: &Link, ctl: &Control, progress: &Arc<
     };
     let mut subtitle = None;
     let size = if video {
-        // O yt-dlp recebe o limite em vigor (faixa de horário incluída).
-        cfg.speed_limit = inner.dl.limiter().rate();
+        // O yt-dlp recebe o limite em vigor (faixa de horário incluída) ou o
+        // do link, o que for menor.
+        cfg.speed_limit = [inner.dl.limiter().rate(), limiter.and_then(|l| l.rate())]
+            .into_iter()
+            .flatten()
+            .min();
         match video::download(&cfg, &link.url, &dest, ctl, progress).await {
             Ok((size, srt, title)) => {
                 subtitle = srt;
@@ -1856,6 +1963,36 @@ fn finish(
 /// Começar assim que coletado: opção global ou site na lista de autostart.
 fn autostart_for(cfg: &Config, host: &str) -> bool {
     cfg.autostart || policy::blocked_by(host, &cfg.autostart_hosts).is_some()
+}
+
+fn log_event(inner: &Inner, ev: &Event) {
+    match ev {
+        Event::StateChanged { link, state } => {
+            let name = match inner.db.lock().unwrap().link(*link) {
+                Ok(l) => format!("{} ({})", l.name, l.host),
+                Err(_) => return,
+            };
+            let text = match state.reason() {
+                Some(r) => format!("#{link} {name}: {} — {r}", state.kind()),
+                None => format!("#{link} {name}: {}", state.kind()),
+            };
+            match state {
+                LinkState::Failed { .. } => log::error(text),
+                _ => log::info(text),
+            }
+        }
+        Event::Notice { level, text } => match level {
+            NoticeLevel::Info => log::info(text),
+            NoticeLevel::Warning => log::warn(text),
+            NoticeLevel::Error => log::error(text),
+        },
+        Event::PluginsChanged { errors, .. } => {
+            for e in errors {
+                log::error(format!("plugin: {e}"));
+            }
+        }
+        _ => {}
+    }
 }
 
 /// Aplica ao limitador o limite que vale na hora local.

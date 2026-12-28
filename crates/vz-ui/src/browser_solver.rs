@@ -248,6 +248,7 @@ mod tests {
             position: 0,
             added_at: 0,
             expected_hash: None,
+            speed_limit: None,
             password: None,
         };
         let r = rt.block_on(p.resolve(&link));

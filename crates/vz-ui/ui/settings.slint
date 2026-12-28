@@ -95,6 +95,7 @@ export component SettingsPage inherits Rectangle {
     in property <string> plugins-dir;
     callback open-plugins();
     callback reload-plugins();
+    callback open-logs();
     callback update-media();
     in property <bool> updating;
     callback pick-folder();
@@ -405,7 +406,7 @@ export component SettingsPage inherits Rectangle {
                 }
             }
 
-            if !root.plugins-only && root.matches(filter.text,"avisos notificações aparência tema conta captcha disco falhar concluído não perturbe"): Section {
+            if !root.plugins-only && root.matches(filter.text,"avisos notificações aparência tema conta captcha disco falhar concluído não perturbe registro log erros"): Section {
                 title: "Avisos e aparência";
                 FormRow {
                     label: "Pacote concluído";
@@ -442,6 +443,11 @@ export component SettingsPage inherits Rectangle {
                         model: ["Seguir o sistema", "Claro", "Escuro"];
                         current-index <=> root.s.theme;
                     }
+                }
+                FormRow {
+                    label: "Registro de atividade";
+                    hint: "O que cada download fez e por que falhou. Os links entram sem senhas, tokens nem chaves.";
+                    ToolButton { outline: true; text: "Abrir pasta"; clicked => { root.open-logs(); } }
                 }
             }
         }

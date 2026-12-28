@@ -18,7 +18,7 @@ use vz_engine::{
     vz_core::{
         events::{Event, NoticeLevel},
         model::LinkId,
-        order::SortKey,
+        order::{Shift, SortKey},
     },
     Engine,
 };
@@ -83,7 +83,7 @@ async fn add(State(e): State<Engine>, Json(l): Json<Links>) -> Reply {
     ))
 }
 async fn downloads(State(e): State<Engine>) -> Reply {
-    let rows=e.snapshot().map_err(err)?.into_iter().map(|v|json!({"id":v.link.id,"package":v.link.package,"name":v.link.name,"host":v.link.host,"size":v.link.size,"done":v.link.done,"state":v.link.state,"speed":v.speed,"connections":v.connections})).collect::<Vec<_>>();
+    let rows=e.snapshot().map_err(err)?.into_iter().map(|v|json!({"id":v.link.id,"package":v.link.package,"name":v.link.name,"host":v.link.host,"size":v.link.size,"done":v.link.done,"state":v.link.state,"speed":v.speed,"connections":v.connections,"speed_limit":v.link.speed_limit})).collect::<Vec<_>>();
     Ok(Json(json!(rows)))
 }
 async fn control(State(e): State<Engine>, Path((id, action)): Path<(i64, String)>) -> Reply {
@@ -94,9 +94,25 @@ async fn control(State(e): State<Engine>, Path((id, action)): Path<(i64, String)
         "start" => e.start(&[id]),
         // Fura a fila: começa mesmo com as vagas cheias (limite do site vale).
         "now" => e.start_now(&[id]).map(|_| ()),
+        // Ordem manual da fila.
+        "top" => e.shift(&[id], Shift::Top),
+        "up" => e.shift(&[id], Shift::Up),
+        "down" => e.shift(&[id], Shift::Down),
+        "bottom" => e.shift(&[id], Shift::Bottom),
         _ => return Err(StatusCode::NOT_FOUND),
     }
     .map_err(err)?;
+    Ok(Json(json!({"ok":true})))
+}
+/// Corpo: bytes por segundo, ou `null` para tirar o limite do link.
+async fn limit(
+    State(e): State<Engine>,
+    Path(id): Path<i64>,
+    Json(bps): Json<Option<u64>>,
+) -> Reply {
+    let id = LinkId(id);
+    e.link(id).map_err(|_| StatusCode::NOT_FOUND)?;
+    e.set_link_limit(&[id], bps).map_err(err)?;
     Ok(Json(json!({"ok":true})))
 }
 async fn order(State(e): State<Engine>, Json(key): Json<SortKey>) -> Reply {
@@ -164,6 +180,7 @@ fn router(e: Engine, key: String) -> Router {
         .route("/links", post(add))
         .route("/downloads", get(downloads))
         .route("/downloads/:id/:action", post(control))
+        .route("/downloads/:id/limit", patch(limit))
         .route("/queue/order", patch(order))
         .route("/stats", get(stats))
         .route("/search", get(search))

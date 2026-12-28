@@ -7,6 +7,8 @@
 //! Eventos urgentes (avisos, falhas) chegam pelo barramento e viram toasts.
 
 mod browser_solver;
+#[cfg(windows)]
+mod drop_target;
 mod notify;
 mod view;
 #[cfg(windows)]
@@ -23,8 +25,9 @@ use vz_engine::vz_core::config::{
     CaptchaProvider, Connections, DuplicateAction, Theme as ThemeMode,
 };
 use vz_engine::vz_core::events::{Event, NoticeLevel};
+use vz_engine::vz_core::log;
 use vz_engine::vz_core::model::{LinkId, LinkState, PackageId, Priority};
-use vz_engine::vz_core::order::SortKey;
+use vz_engine::vz_core::order::{Shift, SortKey};
 use vz_engine::vz_guard::policy;
 use vz_engine::Engine;
 
@@ -56,11 +59,21 @@ fn main() {
         .build()
         .expect("runtime tokio");
     let dir = vz_engine::vz_core::data_dir();
+    let logs = dir.join("logs");
+    log::init(&logs);
+    log::info(concat!("Vazão ", env!("CARGO_PKG_VERSION"), " aberto"));
+    // Sem terminal (versão final), um pânico só aparece aqui.
+    let default_hook = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |p| {
+        log::error(format!("pânico: {p}"));
+        default_hook(p);
+    }));
     let engine = {
         let _g = rt.enter();
         match Engine::open(&dir) {
             Ok(e) => e,
             Err(e) => {
+                log::error(format!("não foi possível abrir os dados: {e}"));
                 rfd::MessageDialog::new()
                     .set_level(rfd::MessageLevel::Error)
                     .set_title("Vazão")
@@ -73,6 +86,7 @@ fn main() {
             }
         }
     };
+    engine.log_events();
     // Captchas de site: navegador interno fora da tela antes do manual.
     engine.set_browser_captcha(std::sync::Arc::new(browser_solver::solve));
 
@@ -90,7 +104,7 @@ fn main() {
     let arg_urls = view::extract_urls(&std::env::args().skip(1).collect::<Vec<_>>().join(" "));
     if !arg_urls.is_empty() {
         if let Err(e) = engine.add_links(&arg_urls, None, true) {
-            eprintln!("não foi possível adicionar os links: {e}");
+            log::error(format!("não foi possível adicionar os links: {e}"));
         }
     }
 
@@ -160,73 +174,12 @@ fn main() {
         ui.on_import_links(move || {
             let Some(ui) = w.upgrade() else { return };
             let Some(path) = rfd::FileDialog::new()
-                .add_filter("Listas e DLC", &["txt", "crawljob", "dlc"])
+                .add_filter("Listas e DLC", &["txt", "crawljob", "url", "dlc"])
                 .pick_file()
             else {
                 return;
             };
-            if path
-                .extension()
-                .and_then(|e| e.to_str())
-                .is_some_and(|e| e.eq_ignore_ascii_case("dlc"))
-            {
-                let Ok(data) = std::fs::read(&path) else {
-                    toast(&ui, "Não foi possível ler o arquivo DLC.", true);
-                    return;
-                };
-                let w = w.clone();
-                handle.spawn(async move {
-                    let result = vz_engine::dlc::import(&data).await;
-                    let _ = w.upgrade_in_event_loop(move |ui| match result {
-                        Ok(content) => {
-                            let mut text = ui.get_add_text().to_string();
-                            for url in content.urls() {
-                                text.push('\n');
-                                text.push_str(&url);
-                            }
-                            let urls = view::extract_urls(&text);
-                            ui.set_add_count(urls.len() as i32);
-                            ui.set_add_text(urls.join("\n").into());
-                            let packages = content.packages.len();
-                            if packages == 1 {
-                                if let Some(name) = content.packages[0]
-                                    .name
-                                    .as_deref()
-                                    .map(str::trim)
-                                    .filter(|n| !n.is_empty())
-                                {
-                                    ui.set_add_package(name.into());
-                                }
-                            }
-                            let msg = if packages == 1 {
-                                "1 pacote importado do DLC".to_string()
-                            } else {
-                                format!("{packages} pacotes importados do DLC")
-                            };
-                            toast(&ui, msg, false);
-                        }
-                        Err(e) => toast(&ui, format!("DLC: {e}"), true),
-                    });
-                });
-                return;
-            }
-            let Ok(data) = std::fs::read_to_string(path) else {
-                toast(&ui, "Não foi possível ler o arquivo de texto.", true);
-                return;
-            };
-            let mut text = ui.get_add_text().to_string();
-            for line in data.lines() {
-                if let Some(label) = line.strip_prefix("packageName=") {
-                    ui.set_add_package(label.trim().into());
-                }
-                if !line.trim_start().starts_with('#') {
-                    text.push('\n');
-                    text.push_str(line);
-                }
-            }
-            let urls = view::extract_urls(&text);
-            ui.set_add_count(urls.len() as i32);
-            ui.set_add_text(urls.join("\n").into());
+            import_file(&ui, &handle, &path);
         });
     }
     #[cfg(windows)]
@@ -352,6 +305,41 @@ fn main() {
     {
         let w = ui.as_weak();
         let e = engine.clone();
+        ui.on_import_cookies(move |domain, premium| {
+            let Some(ui) = w.upgrade() else { return };
+            let Some(path) = rfd::FileDialog::new()
+                .add_filter("cookies.txt", &["txt"])
+                .pick_file()
+            else {
+                return;
+            };
+            let saved = std::fs::read_to_string(path)
+                .map_err(|_| "Não foi possível ler o arquivo de cookies.".to_string())
+                .and_then(|text| {
+                    let now = vz_engine::vz_core::db::now();
+                    vz_engine::cookies::from_netscape(&text, &domain, now)
+                })
+                .and_then(|c| {
+                    e.save_account(&domain, &c, premium, 0)
+                        .map_err(|err| err.to_string())
+                });
+            match saved {
+                Ok(()) => {
+                    show_accounts(&ui, &e);
+                    e.check_accounts(Some(domain.trim().trim_start_matches("www.")));
+                    toast(
+                        &ui,
+                        "Cookies importados. Apague o arquivo: ele dá acesso à conta.",
+                        false,
+                    )
+                }
+                Err(msg) => toast(&ui, msg, true),
+            }
+        });
+    }
+    {
+        let w = ui.as_weak();
+        let e = engine.clone();
         ui.on_save_captcha_key(move |provider, key| {
             if let Some(ui) = w.upgrade() {
                 let p = CaptchaProvider::from_index(provider.max(0) as usize);
@@ -441,6 +429,12 @@ fn main() {
             open_folder(&dir);
         });
     }
+    ui.on_open_logs(move || {
+        let _ = std::fs::create_dir_all(&logs);
+        open_folder(&logs);
+    });
+    #[cfg(windows)]
+    wire_drop(&ui, rt.handle().clone());
     forward_events(&rt, events, &engine, ui.as_weak(), space, passwords);
 
     let refresh_timer = Timer::default();
@@ -457,6 +451,157 @@ fn main() {
 
     ui.run().expect("loop da interface");
     rt.block_on(engine.shutdown());
+}
+
+/// Abre "Adicionar links" vazio, com as opções padrão.
+fn open_add(ui: &AppWindow) {
+    ui.set_add_text("".into());
+    ui.set_add_extract(0);
+    ui.set_custom_video(false);
+    ui.set_add_video(ui.get_settings());
+    ui.set_add_password("".into());
+    ui.set_add_package("".into());
+    ui.set_add_count(0);
+    ui.set_add_start(true);
+    ui.set_show_add(true);
+}
+
+/// Junta os links de um `.txt`, `.crawljob`, `.url` ou `.dlc` aos do diálogo.
+fn import_file(ui: &AppWindow, handle: &tokio::runtime::Handle, path: &Path) {
+    if path
+        .extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| e.eq_ignore_ascii_case("dlc"))
+    {
+        let Ok(data) = std::fs::read(path) else {
+            toast(ui, "Não foi possível ler o arquivo DLC.", true);
+            return;
+        };
+        let w = ui.as_weak();
+        handle.spawn(async move {
+            let result = vz_engine::dlc::import(&data).await;
+            let _ = w.upgrade_in_event_loop(move |ui| match result {
+                Ok(content) => {
+                    let mut text = ui.get_add_text().to_string();
+                    for url in content.urls() {
+                        text.push('\n');
+                        text.push_str(&url);
+                    }
+                    let urls = view::extract_urls(&text);
+                    ui.set_add_count(urls.len() as i32);
+                    ui.set_add_text(urls.join("\n").into());
+                    let packages = content.packages.len();
+                    if packages == 1 {
+                        if let Some(name) = content.packages[0]
+                            .name
+                            .as_deref()
+                            .map(str::trim)
+                            .filter(|n| !n.is_empty())
+                        {
+                            ui.set_add_package(name.into());
+                        }
+                    }
+                    let msg = if packages == 1 {
+                        "1 pacote importado do DLC".to_string()
+                    } else {
+                        format!("{packages} pacotes importados do DLC")
+                    };
+                    toast(&ui, msg, false);
+                }
+                Err(e) => toast(&ui, format!("DLC: {e}"), true),
+            });
+        });
+        return;
+    }
+    let Ok(data) = std::fs::read_to_string(path) else {
+        toast(ui, "Não foi possível ler o arquivo de texto.", true);
+        return;
+    };
+    let mut text = ui.get_add_text().to_string();
+    for line in data.lines() {
+        if let Some(label) = line.strip_prefix("packageName=") {
+            ui.set_add_package(label.trim().into());
+        }
+        if !line.trim_start().starts_with('#') {
+            text.push('\n');
+            text.push_str(line);
+        }
+    }
+    let urls = view::extract_urls(&text);
+    ui.set_add_count(urls.len() as i32);
+    ui.set_add_text(urls.join("\n").into());
+}
+
+/// Links ou arquivos soltos na janela: vão para "Adicionar links", onde a
+/// pessoa confere antes de confirmar.
+#[cfg(windows)]
+fn on_drop(ui: &AppWindow, handle: &tokio::runtime::Handle, dropped: drop_target::Dropped) {
+    use drop_target::Dropped;
+    // Outro diálogo está pedindo uma resposta.
+    if ui.get_show_space() || ui.get_show_password() {
+        return;
+    }
+    match dropped {
+        Dropped::Text(text) => {
+            let current = if ui.get_show_add() {
+                ui.get_add_text().to_string()
+            } else {
+                String::new()
+            };
+            let urls = view::append_urls(&current, &text);
+            if view::extract_urls(&text).is_empty() {
+                toast(ui, "O texto solto não tem nenhum link", false);
+                return;
+            }
+            if !ui.get_show_add() {
+                open_add(ui);
+            }
+            ui.set_add_count(urls.len() as i32);
+            ui.set_add_text(urls.join("\n").into());
+        }
+        Dropped::Files(files) => {
+            let lists: Vec<_> = files.iter().filter(|f| view::is_link_list(f)).collect();
+            if lists.is_empty() {
+                toast(
+                    ui,
+                    "Solte links ou arquivos .txt, .crawljob, .url ou .dlc",
+                    true,
+                );
+                return;
+            }
+            if !ui.get_show_add() {
+                open_add(ui);
+            }
+            for f in lists {
+                import_file(ui, handle, f);
+            }
+        }
+    }
+}
+
+/// Registra o arrastar e soltar assim que a janela do sistema existir.
+#[cfg(windows)]
+fn wire_drop(ui: &AppWindow, handle: tokio::runtime::Handle) {
+    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    let timer = Rc::new(Timer::default());
+    let (w, t) = (ui.as_weak(), timer.clone());
+    timer.start(TimerMode::Repeated, Duration::from_millis(100), move || {
+        let Some(ui) = w.upgrade() else { return };
+        let window = ui.window().window_handle();
+        let Ok(RawWindowHandle::Win32(h)) = window.window_handle().map(|h| h.as_raw()) else {
+            return; // ainda não foi criada
+        };
+        t.stop();
+        let (w, handle) = (w.clone(), handle.clone());
+        let done = drop_target::register(h.hwnd.get(), move |dropped| {
+            if let Some(ui) = w.upgrade() {
+                on_drop(&ui, &handle, dropped);
+            }
+        });
+        if let Err(e) = done {
+            log::warn(format!("arrastar e soltar indisponível: {e}"));
+        }
+    });
 }
 
 fn theme_index(t: ThemeMode) -> i32 {
@@ -514,15 +659,7 @@ fn wire_callbacks(
         let w = ui.as_weak();
         ui.on_add_open(move || {
             if let Some(ui) = w.upgrade() {
-                ui.set_add_text("".into());
-                ui.set_add_extract(0);
-                ui.set_custom_video(false);
-                ui.set_add_video(ui.get_settings());
-                ui.set_add_password("".into());
-                ui.set_add_package("".into());
-                ui.set_add_count(0);
-                ui.set_add_start(true);
-                ui.set_show_add(true);
+                open_add(&ui);
             }
         });
     }
@@ -599,15 +736,9 @@ fn wire_callbacks(
                 toast(&ui, "Nenhum link na área de transferência", false);
                 return;
             }
+            open_add(&ui);
             ui.set_add_text(urls.join("\n").into());
-            ui.set_add_extract(0);
-            ui.set_custom_video(false);
-            ui.set_add_video(ui.get_settings());
-            ui.set_add_password("".into());
             ui.set_add_count(urls.len() as i32);
-            ui.set_add_package("".into());
-            ui.set_add_start(true);
-            ui.set_show_add(true);
         });
     }
 
@@ -715,6 +846,30 @@ fn wire_callbacks(
                         _ => Priority::Normal,
                     };
                     if report(&ui, engine.set_priority(&selected_ids(&st), p)).is_some() {
+                        refresh(&ui, &engine, &st, &rows);
+                    }
+                }
+                "top" | "up" | "down" | "bottom" => {
+                    let to = match action.as_str() {
+                        "top" => Shift::Top,
+                        "up" => Shift::Up,
+                        "down" => Shift::Down,
+                        _ => Shift::Bottom,
+                    };
+                    let was = engine.config().sort;
+                    if report(&ui, engine.shift(&selected_ids(&st), to)).is_some() {
+                        if was != SortKey::Manual {
+                            ui.set_sort_index(0);
+                            toast(&ui, "A ordem de download agora é manual", false);
+                        }
+                        refresh(&ui, &engine, &st, &rows);
+                    }
+                }
+                a if a.starts_with("limit:") => {
+                    // KB/s; 0 tira o limite.
+                    let kb: u64 = a["limit:".len()..].parse().unwrap_or(0);
+                    let bps = (kb > 0).then_some(kb * 1024);
+                    if report(&ui, engine.set_link_limit(&selected_ids(&st), bps)).is_some() {
                         refresh(&ui, &engine, &st, &rows);
                     }
                 }
@@ -852,6 +1007,17 @@ fn wire_callbacks(
             }
             if let Some(ui) = w.upgrade() {
                 refresh(&ui, &engine, &st, &rows);
+            }
+        });
+    }
+    {
+        let w = ui.as_weak();
+        with!(st);
+        ui.on_shift_selected(move |action| {
+            // O menu de contexto já faz o resto a partir de uma linha marcada.
+            let first = st.borrow().selected.iter().next().copied();
+            if let (Some(ui), Some(id)) = (w.upgrade(), first) {
+                ui.invoke_row_menu(id as i32, action);
             }
         });
     }

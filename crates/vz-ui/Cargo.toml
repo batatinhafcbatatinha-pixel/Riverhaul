@@ -17,7 +17,7 @@ chrono = { version = "0.4", default-features = false, features = ["clock"] }
 fs2 = "0.4"
 notify-rust = "4"
 rfd = "0.15"
-slint = "1.19"
+slint = { version = "1.19", features = ["raw-window-handle-06"] }
 tokio = { version = "1", features = ["rt-multi-thread", "time", "sync"] }
 vz-engine = { path = "../vz-engine" }
 
@@ -32,6 +32,19 @@ serde_json.workspace = true
 zeroize="1"
 wry = "0.54"
 tao = "0.34"
+raw-window-handle = "0.6"
+# a mesma versão que o wry e o tao já usam
+windows = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Gdi",
+    "Win32_System_Com",
+    "Win32_System_Com_StructuredStorage",
+    "Win32_System_Memory",
+    "Win32_System_Ole",
+    "Win32_System_SystemServices",
+    "Win32_UI_Shell",
+] }
+windows-core = "0.61"
 
 [dev-dependencies]
 png="0.18"

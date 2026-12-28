@@ -152,6 +152,21 @@ pub fn extract_urls(text: &str) -> Vec<String> {
         .collect()
 }
 
+/// Arquivo que traz links (pela extensão).
+pub fn is_link_list(path: &Path) -> bool {
+    path.extension().and_then(|e| e.to_str()).is_some_and(|e| {
+        ["txt", "crawljob", "url", "dlc"]
+            .iter()
+            .any(|k| e.eq_ignore_ascii_case(k))
+    })
+}
+
+/// O que vale a pena de um texto solto na janela: os links. Um atalho `.url`
+/// ou uma lista também passam por aqui, já lidos.
+pub fn append_urls(current: &str, more: &str) -> Vec<String> {
+    extract_urls(&format!("{current}\n{more}"))
+}
+
 /// "2,5" ou "2.5" MB/s → bytes/s. Vazio ou 0 = sem limite.
 pub fn parse_limit(s: &str) -> Result<Option<u64>, String> {
     let t = s.trim().replace(',', ".");
@@ -321,7 +336,6 @@ pub fn plugins_message(
     (!parts.is_empty()).then(|| (parts.join(" · "), false))
 }
 
-#[cfg(test)]
 /// Bytes/s → "3,0" (MB/s com vírgula); sem limite → vazio.
 fn limit_text(limit: Option<u64>) -> String {
     limit
@@ -329,6 +343,7 @@ fn limit_text(limit: Option<u64>) -> String {
         .unwrap_or_default()
 }
 
+#[cfg(test)]
 pub fn settings_from(c: &Config) -> Settings {
     settings_from_with_keys(c, &[])
 }
@@ -510,7 +525,10 @@ pub fn row(v: &LinkView, pkgs: &[Package], selected: bool) -> LinkRow {
         id: l.id.0 as i32,
         name: l.name.clone().into(),
         package: package_name(pkgs, l.package).into(),
-        host: l.host.clone().into(),
+        host: match l.speed_limit {
+            Some(b) => format!("{}  ·  até {}", l.host, human_speed(b as f64)).into(),
+            None => l.host.clone().into(),
+        },
         state: l.state.kind().into(),
         status: status_text(v).into(),
         progress: if l.state == LinkState::Finished {
@@ -709,6 +727,24 @@ mod tests {
             ]
         );
         assert!(extract_urls("https:// nada").is_empty());
+    }
+
+    #[test]
+    fn dropped_text_joins_the_list() {
+        assert_eq!(
+            append_urls(
+                "https://a.com/1",
+                "https://b.com/2\nPágina B\nhttps://a.com/1"
+            ),
+            ["https://a.com/1", "https://b.com/2"]
+        );
+        // Atalho .url do Windows
+        assert_eq!(
+            append_urls("", "[InternetShortcut]\r\nURL=https://c.com/x\r\n"),
+            ["https://c.com/x"]
+        );
+        assert!(is_link_list(Path::new("a/Lista.TXT")));
+        assert!(!is_link_list(Path::new("a/foto.png")));
     }
 
     #[test]
@@ -939,6 +975,7 @@ mod tests {
                 position: 0,
                 added_at: 0,
                 expected_hash: None,
+                speed_limit: None,
                 password: None,
             },
             speed: if done > 0 && done < 100 { 10.0 } else { 0.0 },

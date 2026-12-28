@@ -17,10 +17,23 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         "search" => client
             .get(format!("{base}/search"))
             .query(&[("q", args.collect::<Vec<_>>().join(" "))]),
-        "pause" | "start" | "now" => client.post(format!(
+        "pause" | "start" | "now" | "top" | "up" | "down" | "bottom" => client.post(format!(
             "{base}/downloads/{}/{command}",
             args.next().ok_or("falta ID")?.parse::<i64>()?
         )),
+        "limit" => {
+            let id = args.next().ok_or("falta ID")?.parse::<i64>()?;
+            // MB/s; 0 tira o limite.
+            let mb = args
+                .next()
+                .ok_or("falta MB/s")?
+                .replace(',', ".")
+                .parse::<f64>()?;
+            let bps = (mb > 0.0).then_some((mb * 1024.0 * 1024.0) as u64);
+            client
+                .patch(format!("{base}/downloads/{id}/limit"))
+                .json(&bps)
+        }
         "order" => client
             .patch(format!("{base}/queue/order"))
             .json(&args.next().ok_or("falta ordem")?),
@@ -28,7 +41,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             .post(format!("{base}/links"))
             .json(&serde_json::json!({"urls":args.collect::<Vec<_>>()})),
         _ => {
-            println!("vz downloads | stats | plugins | search TEXTO | pause ID | start ID | now ID | order ORDEM | add URL...");
+            println!("vz downloads | stats | plugins | search TEXTO | pause ID | start ID | now ID | top ID | up ID | down ID | bottom ID | limit ID MB/s | order ORDEM | add URL...");
             return Ok(());
         }
     };

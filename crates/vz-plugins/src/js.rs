@@ -678,6 +678,7 @@ impl JsPlugin {
             position: 0,
             added_at: 0,
             expected_hash: None,
+            speed_limit: None,
             password: None,
         };
         // Sem sessão no cofre o plugin não tem o que consultar. Contas

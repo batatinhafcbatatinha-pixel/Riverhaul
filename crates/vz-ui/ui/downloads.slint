@@ -45,7 +45,7 @@ component Row inherits Rectangle {
     callback pressed(bool /* adicionar à seleção */);
     callback double-clicked;
     // Ação do menu de contexto: start, now, pause, high, normal, low, merge,
-    // password, copy, open, remove.
+    // password, copy, open, remove, top, up, down, bottom, limit:KB.
     callback menu(string);
 
     height: root.item.header ? 34px : Theme.row-h;
@@ -199,6 +199,22 @@ component Row inherits Rectangle {
                 MenuItem { title: "Normal"; activated => { root.menu("normal"); } }
                 MenuItem { title: "Baixa"; activated => { root.menu("low"); } }
             }
+            Menu {
+                title: "Ordem";
+                MenuItem { title: "Mover para o início"; activated => { root.menu("top"); } }
+                MenuItem { title: "Mover para cima (Alt+↑)"; activated => { root.menu("up"); } }
+                MenuItem { title: "Mover para baixo (Alt+↓)"; activated => { root.menu("down"); } }
+                MenuItem { title: "Mover para o fim"; activated => { root.menu("bottom"); } }
+            }
+            Menu {
+                title: "Limite de velocidade";
+                MenuItem { title: "Sem limite próprio"; activated => { root.menu("limit:0"); } }
+                MenuItem { title: "512 KB/s"; activated => { root.menu("limit:512"); } }
+                MenuItem { title: "1 MB/s"; activated => { root.menu("limit:1024"); } }
+                MenuItem { title: "2 MB/s"; activated => { root.menu("limit:2048"); } }
+                MenuItem { title: "5 MB/s"; activated => { root.menu("limit:5120"); } }
+                MenuItem { title: "10 MB/s"; activated => { root.menu("limit:10240"); } }
+            }
             MenuItem { title: "Juntar a seleção neste pacote"; activated => { root.menu("merge"); } }
             MenuItem { title: "Senha do pacote…"; activated => { root.menu("password"); } }
             MenuItem { title: "Copiar link"; activated => { root.menu("copy"); } }
@@ -299,7 +315,7 @@ export component DownloadsPage inherits Rectangle {
                 Text {
                     text: root.collector
                         ? (root.clipboard-on ? "Links de arquivos que você copiar aparecem aqui automaticamente." : "A captura da área de transferência está desligada (Configurações).")
-                        : "Copie links e pressione Ctrl+V aqui, ou use \"Adicionar links\".";
+                        : "Copie links e pressione Ctrl+V, arraste-os para cá ou use \"Adicionar\".";
                     color: Theme.muted;
                     font-size: Theme.fs;
                     horizontal-alignment: center;

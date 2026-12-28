@@ -340,6 +340,10 @@ export component AppWindow inherits Window {
     callback row-opened(int);
     callback row-menu(int, string);
     callback select-all();
+    // top, up, down, bottom
+    callback shift-selected(string);
+    callback import-cookies(string, bool);
+    callback open-logs();
     callback page-changed();
     callback pick-folder();
     callback save-captcha-key(int, string);
@@ -360,6 +364,10 @@ export component AppWindow inherits Window {
             }
             if e.modifiers.control && (e.text == "a" || e.text == "A") && (root.page==0 || root.page==2) {
                 root.select-all();
+                return accept;
+            }
+            if e.modifiers.alt && (e.text == Key.UpArrow || e.text == Key.DownArrow) && (root.page==0 || root.page==2) && root.has-selection {
+                root.shift-selected(e.text == Key.UpArrow ? "up" : "down");
                 return accept;
             }
             if e.text == Key.Delete && (root.page==0 || root.page==2) && root.has-selection {
@@ -459,6 +467,7 @@ export component AppWindow inherits Window {
                     unlock(p) => { root.unlock-vault(p); }
                     save-account(d, s, p, v) => { root.save-account(d, s, p, v); }
                     login(d, p) => { root.account-login(d, p); }
+                    import-cookies(d, p) => { root.import-cookies(d, p); }
                     captcha-open => { root.captcha-open(); }
                     captcha-continue(u) => { root.captcha-continue(u); }
                     check(d) => { root.check-accounts(d); }
@@ -492,6 +501,7 @@ export component AppWindow inherits Window {
                     plugin-errors: root.plugin-errors;
                     open-plugins => { root.open-plugins(); }
                     reload-plugins => { root.reload-plugins(); }
+                    open-logs => { root.open-logs(); }
                     update-media=>{root.update-media();}
                     updating:root.updating;
                     pick-folder => { root.pick-folder(); }

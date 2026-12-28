@@ -75,6 +75,8 @@ const MIGRATIONS: &[&str] = &[
     "CREATE TABLE segment_stats(host TEXT PRIMARY KEY, single_bytes INTEGER NOT NULL DEFAULT 0,
         single_seconds REAL NOT NULL DEFAULT 0, saved_seconds REAL NOT NULL DEFAULT 0);",
     "ALTER TABLE packages ADD COLUMN video_preset TEXT;",
+    // v8: limite de velocidade por link
+    "ALTER TABLE links ADD COLUMN speed_limit INTEGER;",
 ];
 
 pub fn now() -> i64 {
@@ -123,7 +125,7 @@ pub struct HostStats {
 
 const LINK_COLS: &str = "id, package_id, url, host, name, size, done, state, reason, priority, \
                          position, added_at, hash_algo, hash_hex, \
-                         (SELECT coalesce(vault_password(password_ref),password) FROM packages WHERE packages.id = links.package_id)";
+                         (SELECT coalesce(vault_password(password_ref),password) FROM packages WHERE packages.id = links.package_id), speed_limit";
 
 const PACKAGE_COLS: &str = "id, name, dest, priority, position, added_at, extract, coalesce(vault_password(password_ref),password)";
 
@@ -145,6 +147,7 @@ fn link_from_row(r: &Row) -> rusqlite::Result<Link> {
         added_at: r.get(11)?,
         expected_hash: algo.zip(hex).map(|(algo, hex)| Checksum { algo, hex }),
         password: r.get(14)?,
+        speed_limit: r.get::<_, Option<i64>>(15)?.map(|v| v as u64),
     })
 }
 
@@ -595,6 +598,14 @@ impl Db {
         Ok(())
     }
 
+    pub fn set_link_limit(&self, id: LinkId, bps: Option<u64>) -> Result<()> {
+        self.conn.execute(
+            "UPDATE links SET speed_limit = ?1 WHERE id = ?2",
+            params![bps.map(|b| b as i64), id.0],
+        )?;
+        Ok(())
+    }
+
     /// Grava o progresso de vários links de uma vez (chamado em lote, ~2 s).
     pub fn save_progress(&mut self, items: &[(LinkId, u64, Option<u64>)]) -> Result<()> {
         let tx = self.conn.transaction()?;
@@ -839,6 +850,22 @@ mod tests {
             }
         );
         assert!(db.set_state(LinkId(999), &LinkState::Queued).is_err());
+    }
+
+    #[test]
+    fn link_speed_limit_is_kept() {
+        let mut db = Db::open_in_memory().unwrap();
+        let p = db.add_package("p", Path::new("d")).unwrap();
+        let new = NewLink {
+            url: "https://a.com/1".into(),
+            ..Default::default()
+        };
+        let id = db.add_links(p.id, &[new], LinkState::Queued).unwrap()[0].id;
+        assert_eq!(db.link(id).unwrap().speed_limit, None);
+        db.set_link_limit(id, Some(1024)).unwrap();
+        assert_eq!(db.links().unwrap()[0].speed_limit, Some(1024));
+        db.set_link_limit(id, None).unwrap();
+        assert_eq!(db.link(id).unwrap().speed_limit, None);
     }
 
     #[test]

@@ -4,21 +4,25 @@
 
 Compile com `cargo build --workspace`. Abra `target\debug\vazao.exe`. Os dados ficam em `%APPDATA%\Vazao`. Para testar com um perfil separado, defina `VAZAO_DATA_DIR` antes de iniciar o programa e a CLI.
 
-A pasta de dados inclui `config.toml`, `vazao.db`, a pasta `plugins`, a pasta `ocr` com os modelos de OCR baixados, o cofre `vault.bin` após salvar segredos e `api.token` quando a API estiver ativa. Não publique essa pasta. O SQLite contém as URLs completas, inclusive os fragmentos dos links do MEGA. O cofre protege senhas, sessões e chaves de serviços de captcha. A fila, o histórico e o índice de busca ficam no SQLite.
+A pasta de dados inclui `config.toml`, `vazao.db`, a pasta `plugins`, a pasta `ocr` com os modelos de OCR baixados, o cofre `vault.bin` após salvar segredos a pasta `logs` e `api.token` quando a API estiver ativa. Não publique essa pasta. O SQLite contém as URLs completas, inclusive os fragmentos dos links do MEGA. O cofre protege senhas, sessões e chaves de serviços de captcha. A fila, o histórico e o índice de busca ficam no SQLite.
 
 ## Coletor e plugins
 
-Em **Adicionar**, cole URLs ou importe texto UTF-8 de arquivos TXT e crawljob. O importador lê URLs e o campo `packageName`. Também é possível importar arquivos `.dlc` (.txt, .crawljob e .dlc aparecem no seletor). O DLC é descriptografado localmente depois de trocar a chave final no serviço do JDownloader; os pacotes e URLs são adicionados à lista. Um único pacote preenche o campo de nome automaticamente. Arquivos com vários pacotes têm as URLs juntadas na mesma lista e entram como um pacote só; ajuste o nome antes de confirmar. Revise a lista antes de confirmar. A senha e a preferência de extração são aplicadas ao pacote antes do início da transferência. Com **Começar assim que coletar** desligado, ainda é possível listar sites que começam sozinhos (subdomínios incluídos); os links dos outros sites esperam no Coletor. Cada pacote vai para uma subpasta da pasta de destino. O nome sai do modelo em **Configurações → Downloads → Subpasta de cada pacote**, com as variáveis `{pacote}`, `{host}` (site do primeiro link) e `{data}` (AAAA-MM-DD). Por exemplo, `{host}/{pacote}` cria uma pasta por site. Barras criam níveis, `..` é ignorado e o modelo vale para os pacotes criados depois de salvar.
+Em **Adicionar**, cole URLs ou importe texto UTF-8 de arquivos TXT e crawljob. O importador lê URLs e o campo `packageName`. Também é possível importar arquivos `.dlc` e atalhos `.url`. No Windows, links do navegador e esses arquivos podem ser arrastados para a janela: eles abrem **Adicionar links** já preenchido. O DLC é descriptografado localmente depois de trocar a chave final no serviço do JDownloader; os pacotes e URLs são adicionados à lista. Um único pacote preenche o campo de nome automaticamente. Arquivos com vários pacotes têm as URLs juntadas na mesma lista e entram como um pacote só; ajuste o nome antes de confirmar. Revise a lista antes de confirmar. A senha e a preferência de extração são aplicadas ao pacote antes do início da transferência. Com **Começar assim que coletar** desligado, ainda é possível listar sites que começam sozinhos (subdomínios incluídos); os links dos outros sites esperam no Coletor. Cada pacote vai para uma subpasta da pasta de destino. O nome sai do modelo em **Configurações → Downloads → Subpasta de cada pacote**, com as variáveis `{pacote}`, `{host}` (site do primeiro link) e `{data}` (AAAA-MM-DD). Por exemplo, `{host}/{pacote}` cria uma pasta por site. Barras criam níveis, `..` é ignorado e o modelo vale para os pacotes criados depois de salvar.
 
 A tela **Plugins** mostra o catálogo, a origem e a versão de cada plugin. Pesquise por nome ou domínio. Para usar plugins locais sem assinatura, ative **Configurações → Modo desenvolvedor** e reinicie. **Recarregar** relê os arquivos locais nesse modo. O monitor também aplica edições automaticamente. Instale apenas plugins de confiança. Os arquivos locais podem substituir os embutidos e recebem os links e as senhas de pacote.
 
-O catálogo inicial contém 31 módulos JavaScript e 19 configurações nativas em `crates/vz-plugins/src/templates.json`. A escolha das configurações usa famílias de URLs compatíveis. A lista não representa uma classificação de popularidade. Os modelos de repositório tratam arquivos públicos individuais.
+O catálogo inicial contém 32 módulos JavaScript e 19 configurações nativas em `crates/vz-plugins/src/templates.json`. A escolha das configurações usa famílias de URLs compatíveis. A lista não representa uma classificação de popularidade. Os modelos de repositório tratam arquivos públicos individuais.
 
 A lista agrupa os links por pacote. Pacotes com dois links ou mais ganham uma linha de cabeçalho com o nome, quantos terminaram, o progresso somado e a velocidade somada. Clicar no cabeçalho seleciona o pacote inteiro (Ctrl alterna), e o duplo clique abre a pasta do pacote. O botão direito numa linha abre o menu do link: iniciar, **Baixar agora**, pausar, prioridade, juntar, senha, copiar link, mostrar na pasta e remover. Ele age na seleção quando a linha faz parte dela; senão, só na linha. Antes de começar, links na fila, coletados ou pausados mostram em cinza um chute de velocidade e de tempo (por exemplo `≈ 12 MB/s` e `≈ 3 min`), a mediana dos últimos downloads do mesmo site. Sem histórico do site, as colunas ficam vazias. **Baixar agora** sobe a prioridade e começa na hora mesmo com todas as vagas ocupadas, mas respeita o limite de downloads simultâneos do site; se o site estiver no máximo, o link fica no topo da fila. **Juntar a seleção neste pacote** move os links selecionados para o pacote da linha clicada.
+
+**Ordem** no menu do link (ou Alt+↑ e Alt+↓) muda a fila à mão: links de um pacote trocam de lugar dentro dele, e um pacote inteiro troca com o vizinho. Usar esses comandos passa a **Ordem de download** para Manual, partindo da ordem que estava na tela. A prioridade continua valendo antes da ordem. **Menor tempo primeiro** usa o tamanho que falta e a velocidade típica do site; links sem histórico ou sem tamanho vão para o fim.
 
 ## Limite de velocidade
 
 O limite global vale na hora para todos os downloads, inclusive os do yt-dlp. Em **Configurações → Downloads** dá para definir outro limite numa faixa de horário, como sem limite das 0h às 7h. A faixa usa a hora local, pode passar da meia-noite e é conferida a cada 30 segundos. A barra lateral mostra o limite em vigor.
+
+Um link também pode ter limite próprio, em **Limite de velocidade** no menu dele. Vale o menor entre o do link e o global, e a mudança vale na hora. A exceção é o yt-dlp, que só recebe o limite ao começar.
 
 ## Contas e captchas
 
@@ -26,7 +30,7 @@ Em **Contas**, use **Desbloquear** com a senha mestra ou deixe em branco para o 
 
 Ao abrir um banco antigo com o cofre disponível, o Vazão migra senhas de pacotes para o cofre e deixa referências no SQLite. A migração não apaga cópias antigas do banco, backups ou dados residuais do WAL.
 
-No Windows, digite o domínio de um plugin embutido e use **Entrar**. A janela WebView2 tem perfil temporário. Faça login no próprio site e feche a janela. Confirme se deseja guardar a sessão daquele domínio. Outra opção é informar manualmente cookies no formato `nome=valor; outro=valor`. A validade manual usa o fim da data em UTC. A opção premium informa a modalidade ao plugin. O site decide se a sessão tem acesso.
+No Windows, digite o domínio de um plugin embutido e use **Entrar**. A janela WebView2 tem perfil temporário. Faça login no próprio site e feche a janela. Confirme se deseja guardar a sessão daquele domínio. Outra opção é informar manualmente cookies no formato `nome=valor; outro=valor`, ou usar **Importar cookies.txt…** com um arquivo no formato Netscape, o mesmo das extensões de navegador e do yt-dlp. Só entram os cookies válidos do domínio digitado. Apague o arquivo depois: ele dá acesso à conta. A validade manual usa o fim da data em UTC. A opção premium informa a modalidade ao plugin. O site decide se a sessão tem acesso.
 
 A sessão é usada em HTTPS pelo plugin JavaScript embutido do domínio correspondente. Um plugin local que substitui o embutido não recebe os cookies do cofre.
 
@@ -59,10 +63,12 @@ Ligue **API local** e reinicie o programa. O padrão é `127.0.0.1:9765`. A CLI 
 .\target\debug\vz.exe pause 1
 .\target\debug\vz.exe now 1
 .\target\debug\vz.exe order remaining_asc
+.\target\debug\vz.exe top 1
+.\target\debug\vz.exe limit 1 2,5
 .\target\debug\vz.exe stats
 ```
 
-Substitua 1 pelo ID retornado. A API exige `Authorization: Bearer <token>`. Consulte [OpenAPI](openapi.json). O WebSocket `/events` envia objetos JSON. Ao receber `resync`, consulte `/downloads` de novo.
+Substitua 1 pelo ID retornado. `top`, `up`, `down` e `bottom` mudam a ordem da fila; `limit` recebe MB/s, e 0 tira o limite. A API exige `Authorization: Bearer <token>`. Consulte [OpenAPI](openapi.json). O WebSocket `/events` envia objetos JSON. Ao receber `resync`, consulte `/downloads` de novo.
 
 O Click'n'Load usa outra porta local, 9666. Aceita `/jdcheck.js`, `/flash/add` e `/flash/addcrypted2` com chave hexadecimal literal. O programa pede confirmação e nunca executa o JavaScript recebido. Para desligar, desmarque a opção e reinicie.
 
@@ -82,6 +88,10 @@ Use o IP da interface local e um nome que aponte para ela. Reinicie, abra **Cont
 **Estatísticas** mostra bytes de hoje, dos últimos sete dias e do mês, velocidade média por host, conclusões, falhas e economia com duplicados. A estimativa de tempo compara transferências segmentadas com amostras anteriores de uma conexão no mesmo host. Sem base de comparação, a economia não é contabilizada. Falhas e economias começam a ser registradas a partir da migração.
 
 A busca FTS5 usa prefixos de palavras, com até 500 resultados na fila e no histórico. Há filtros de falha, data e tamanho. O histórico registra os downloads concluídos. Um download ainda na fila pode constar também no histórico.
+
+## Registro de atividade
+
+`logs/vazao.log`, na pasta de dados, guarda o início e o fim de cada download, os motivos de falha, os avisos e as mensagens dos plugins. O arquivo gira a cada 1 MB e ficam os quatro anteriores. O horário é UTC. Os links entram sem usuário, consulta e fragmento, onde costumam ficar tokens e chaves. Os nomes dos arquivos aparecem, então confira antes de publicar. Abra a pasta em **Configurações → Registro de atividade**.
 
 ## Porte e testes
 

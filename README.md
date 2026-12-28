@@ -1,28 +1,38 @@
 # Vazão
 
-> Nome provisório. O trabalho nas fases 5 a 11 está em andamento. Veja o [guia de uso e validação](docs/USO.md), o [guia de plugins](docs/PLUGINS.md) e o [roadmap](docs/ARQUITETURA.md#20-roadmap).
+Gerenciador de downloads para Windows, escrito em **Rust** com interface em **Slint**.
 
-## Desenvolvimento
+- Várias conexões por arquivo, retomada e limite de velocidade global, por horário e por download.
+- 32 plugins de sites em JavaScript, com recarga ao vivo, e 19 configurações prontas para repositórios públicos. Dá para [criar os seus](docs/PLUGINS.md).
+- Coletor de links: área de transferência, arrastar e soltar, `.txt`, `.crawljob`, `.dlc` e Click'n'Load.
+- Hash, Windows Defender, quarentena e espaço em disco conferidos antes de liberar o arquivo.
+- Contas e senhas num cofre criptografado (DPAPI ou senha mestra).
+- Extração automática com 7-Zip e vídeos com yt-dlp e FFmpeg.
+- API local, linha de comando (`vz`) e página para o celular.
+
+Ainda não há instalador: é preciso compilar.
+
+## Compilar
 
 Precisa do Rust (toolchain MSVC) e do Visual Studio Build Tools com o workload "C++".
 
 ```powershell
-cargo build --workspace
-cargo test --all
-cargo clippy --all-targets -- -D warnings
+cargo build --release --workspace
 ```
 
-Execute `target\debug\vazao.exe`. O mesmo build gera `vz.exe` para a API local e `jd-port.exe` para analisar plugins Java.
+Execute `target\release\vazao.exe`. O mesmo build gera `vz.exe`, para a API local, e `jd-port.exe`, para analisar plugins Java.
 
-Gerenciador de downloads para desktop escrito em **Rust** com interface em **Slint**. Os objetivos são:
+Testes e análise:
 
-- baixar na velocidade máxima, com várias conexões por arquivo;
-- ter plugins de sites com recarga ao vivo, aproveitando o catálogo do JDownloader;
-- ser seguro por padrão: contas criptografadas, verificação de hash e do Windows Defender;
-- ter uma interface moderna, nos temas claro e escuro.
+```powershell
+cargo test --workspace
+cargo clippy --workspace --all-targets -- -D warnings
+```
 
 ## Documentação
 
+- [Guia de uso](docs/USO.md), com as [limitações conhecidas](docs/USO.md#pendências-do-roadmap)
+- [Como criar um plugin](docs/PLUGINS.md)
 - [Arquitetura e roadmap](docs/ARQUITETURA.md)
 
 ## Licença

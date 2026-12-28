@@ -122,7 +122,7 @@ O modo **Auto** de conexões procura o ponto ótimo: a cada intervalo ele adicio
 - **Pacote** = grupo de links que forma um todo (partes de um RAR, episódios etc.). O código de agrupamento vem do `parts.rs` do buscador-roms, estendido.
 - **Juntar vários links num pacote**: arrastar para o mesmo grupo ou usar "Mesclar pacotes".
 - A **ordem de download** é uma *estratégia do agendador*, e não só a ordem de exibição. As opções são:
-  - manual (arrastar);
+  - manual (mover para cima, para baixo, para o início ou para o fim);
   - menor tamanho restante primeiro, ou maior primeiro;
   - por fonte ou host (agrupa e respeita os limites de cada host);
   - por data de adição;

@@ -57,7 +57,7 @@ export async function resolve(link, ctx) {
 | `listPatterns` | sim* | URLs **de lista** (pasta, álbum, galeria). Vão para `expand`. |
 | `maxConnections` | não | `{ free: 1, premium: 8 }`: conexões por arquivo que o site aceita. |
 | `maxDownloads` | não | Downloads ao mesmo tempo no site. |
-| `needsAccount` | não | O site só funciona com conta (contas chegam numa próxima versão). |
+| `needsAccount` | não | O site só funciona com conta (cadastrada em **Contas**). |
 
 \* Pelo menos um dos dois. Os padrões valem para a URL **inteira** a partir do
 começo e não diferenciam maiúsculas. Dentro da string JS, a barra invertida é
@@ -157,7 +157,7 @@ ctx.url.query(url)                   // { chave: valor }
 ctx.url.host(url)                    // "site.com"
 ctx.base64.decode(s); ctx.base64.encode(s);
 ctx.storage.get("token"); ctx.storage.set("token", valor); ctx.storage.remove("token");
-ctx.log("mensagem", objeto);         // aparece no terminal do programa
+ctx.log("mensagem", objeto);         // aparece no terminal e em logs/vazao.log
 ctx.wait(30);                        // espera do site ("aguarde 30 segundos"), até 600 s
 ctx.offline("removido pelo dono");   // encerra: "arquivo indisponível: removido pelo dono"
 ```
@@ -186,7 +186,7 @@ quem você confia: um plugin vê os links que passam por ele.
 1. Salve o arquivo na pasta de plugins e veja o aviso de carregado ou de erro.
 2. Cole um link do site. Se o manifesto reconhece a URL, a captura da área de
    transferência também passa a pegar links do site.
-3. Use `ctx.log(…)` e rode o programa por um terminal para ver as mensagens.
+3. Use `ctx.log(…)` e veja as mensagens em `logs/vazao.log`, na pasta de dados (**Configurações → Registro de atividade**).
 
 Os plugins embutidos (`plugins/` no repositório) são bons exemplos:
 `dropbox.js` (só reescreve a URL), `pixeldrain.js` (API JSON, hash e listas),

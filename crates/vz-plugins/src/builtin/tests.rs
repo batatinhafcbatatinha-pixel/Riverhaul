@@ -65,7 +65,8 @@ fn vikingfile_resolves_turnstile_with_service_or_waits_manual() {
     let r = p.resolve_blocking(&link(URL)).unwrap();
     assert_eq!(r.url, "https://vik1ngf1le.online/d/abc/f-1.mp4");
     assert_eq!(r.name.as_deref(), Some("f-1.mp4"));
-    match &seen.lock().unwrap()[0] {
+    let challenge = seen.lock().unwrap().remove(0);
+    match &challenge {
         Challenge::Turnstile {
             site_key, page_url, ..
         } => {
@@ -495,7 +496,11 @@ fn pixeldrain_account_reads_plan_and_transfer() {
         });
         v
     };
-    let src = SOURCES.iter().find(|(f, _)| *f == "pixeldrain.js").unwrap().1;
+    let src = SOURCES
+        .iter()
+        .find(|(f, _)| *f == "pixeldrain.js")
+        .unwrap()
+        .1;
     let dir = tempfile::tempdir().unwrap();
 
     let http = Fake::default().json(
@@ -547,7 +552,11 @@ fn datanodes_sends_page_sitekey_to_captcha_services() {
     }
     const URL: &str = "https://datanodes.to/abcd1234efgh/video.mkv";
     let http = Fake::default()
-        .page(URL, 200, r#"<div class="cf-turnstile" data-sitekey="0x4AAAAAAAdnKey_1"></div>"#)
+        .page(
+            URL,
+            200,
+            r#"<div class="cf-turnstile" data-sitekey="0x4AAAAAAAdnKey_1"></div>"#,
+        )
         .post(
             "https://datanodes.to/download",
             200,
@@ -557,13 +566,20 @@ fn datanodes_sends_page_sitekey_to_captcha_services() {
     let mut env = env_with(http);
     let seen = Arc::new(Mutex::new(Vec::new()));
     Arc::get_mut(&mut env).unwrap().captcha = Some(Arc::new(Seen(seen.clone())));
-    let src = SOURCES.iter().find(|(f, _)| *f == "datanodes.js").unwrap().1;
+    let src = SOURCES
+        .iter()
+        .find(|(f, _)| *f == "datanodes.js")
+        .unwrap()
+        .1;
     let p = JsPlugin::load("datanodes.js", src, env).unwrap();
     // O Fake recusa de novo depois do token: o erro vem do site.
     let e = p.resolve_blocking(&link(URL)).unwrap_err();
     assert!(e.to_string().contains("robot check"), "{e}");
-    match &seen.lock().unwrap()[0] {
-        Challenge::Turnstile { site_key, page_url, .. } => {
+    let challenge = seen.lock().unwrap().remove(0);
+    match &challenge {
+        Challenge::Turnstile {
+            site_key, page_url, ..
+        } => {
             assert_eq!(site_key, "0x4AAAAAAAdnKey_1");
             assert_eq!(page_url, URL);
         }

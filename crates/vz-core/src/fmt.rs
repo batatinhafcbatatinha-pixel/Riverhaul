@@ -127,8 +127,14 @@ mod tests {
         let d = |t| package_dir(t, "Série: T1", "mega.nz", "2026-12-17");
         assert_eq!(d("{pacote}"), PathBuf::from("Série_ T1"));
         assert_eq!(d(""), PathBuf::from("Série_ T1"));
-        assert_eq!(d("{host}/{pacote}"), PathBuf::from("mega.nz").join("Série_ T1"));
-        assert_eq!(d("{data}\\{host}"), PathBuf::from("2026-12-17").join("mega.nz"));
+        assert_eq!(
+            d("{host}/{pacote}"),
+            PathBuf::from("mega.nz").join("Série_ T1")
+        );
+        assert_eq!(
+            d("{data}\\{host}"),
+            PathBuf::from("2026-12-17").join("mega.nz")
+        );
         // Sem escapar da pasta de downloads.
         assert_eq!(d("../{pacote}"), PathBuf::from("Série_ T1"));
         assert_eq!(d("../.."), PathBuf::from("Série_ T1"));

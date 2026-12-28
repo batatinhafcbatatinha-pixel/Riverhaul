@@ -695,7 +695,10 @@ impl JsPlugin {
             premium: o.premium,
             expires: o.expires.filter(|e| *e > 0.0).map(|e| e as i64),
             traffic_left: o.traffic_left.filter(|t| *t >= 0.0).map(|t| t as u64),
-            message: o.message.map(|m| m.trim().to_string()).filter(|m| !m.is_empty()),
+            message: o
+                .message
+                .map(|m| m.trim().to_string())
+                .filter(|m| !m.is_empty()),
         }))
     }
 }

@@ -286,9 +286,13 @@ fn main() {
     let account_timer = Timer::default();
     {
         let e = engine.clone();
-        account_timer.start(TimerMode::Repeated, Duration::from_secs(6 * 3600), move || {
-            e.check_accounts(None);
-        });
+        account_timer.start(
+            TimerMode::Repeated,
+            Duration::from_secs(6 * 3600),
+            move || {
+                e.check_accounts(None);
+            },
+        );
     }
     {
         let w = ui.as_weak();
@@ -870,7 +874,11 @@ fn wire_callbacks(
             // Cabeçalho de pacote (id negativo): abre a pasta do pacote.
             if id < 0 {
                 let pkg = PackageId(-i64::from(id));
-                if let Some(p) = engine.packages().ok().and_then(|ps| ps.into_iter().find(|p| p.id == pkg)) {
+                if let Some(p) = engine
+                    .packages()
+                    .ok()
+                    .and_then(|ps| ps.into_iter().find(|p| p.id == pkg))
+                {
                     open_folder(&p.dest);
                 }
             } else if let Ok(Some(path)) = engine.file_path(LinkId(id as i64)) {
@@ -1453,7 +1461,9 @@ fn package_members(engine: &Engine, st: &Rc<RefCell<UiState>>, pkg: PackageId) -
 /// Copia as URLs dos links selecionados, uma por linha.
 fn copy_links(ui: &AppWindow, engine: &Engine, st: &Rc<RefCell<UiState>>) {
     let ids: HashSet<i64> = st.borrow().selected.clone();
-    let Some(views) = report(ui, engine.snapshot()) else { return };
+    let Some(views) = report(ui, engine.snapshot()) else {
+        return;
+    };
     let urls: Vec<&str> = views
         .iter()
         .filter(|v| ids.contains(&v.link.id.0))

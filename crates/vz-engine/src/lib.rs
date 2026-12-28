@@ -738,10 +738,16 @@ impl Engine {
         let mut db = self.inner.db.lock().unwrap();
         let today = db.today()?;
         for (label, members) in groups {
-            let host = members.first().map(|&i| host_of(&fresh[i].0)).unwrap_or_default();
-            let dest = cfg
-                .download_dir
-                .join(vz_core::fmt::package_dir(&cfg.package_dir, &label, &host, &today));
+            let host = members
+                .first()
+                .map(|&i| host_of(&fresh[i].0))
+                .unwrap_or_default();
+            let dest = cfg.download_dir.join(vz_core::fmt::package_dir(
+                &cfg.package_dir,
+                &label,
+                &host,
+                &today,
+            ));
             let pkg = db.add_package(&label, &dest)?;
             db.set_extract(pkg.id, extract)?;
             if let Some(preset) = video {
@@ -1062,7 +1068,10 @@ impl Engine {
         {
             let db = self.inner.db.lock().unwrap();
             for l in links.iter().filter(|l| {
-                matches!(l.state, LinkState::Queued | LinkState::Collected | LinkState::Paused)
+                matches!(
+                    l.state,
+                    LinkState::Queued | LinkState::Collected | LinkState::Paused
+                )
             }) {
                 if !guesses.contains_key(&l.host) {
                     let g = db.host_speed_guess(&l.host, false, 10).ok().flatten();
@@ -2197,11 +2206,21 @@ mod account_tests {
         };
         apply_account_status(&mut a, Ok(Some(status)), 100);
         assert!(a.premium);
-        assert_eq!((a.expires, a.checked_at, a.valid), (2_000_000_000, 100, Some(true)));
-        assert_eq!((a.traffic_left, a.note.as_deref()), (Some(1 << 30), Some("Pro")));
+        assert_eq!(
+            (a.expires, a.checked_at, a.valid),
+            (2_000_000_000, 100, Some(true))
+        );
+        assert_eq!(
+            (a.traffic_left, a.note.as_deref()),
+            (Some(1 << 30), Some("Pro"))
+        );
 
         // Plano acabou: o site diz que virou conta comum, sem data.
-        let free = vz_plugins::AccountStatus { valid: true, premium: Some(false), ..Default::default() };
+        let free = vz_plugins::AccountStatus {
+            valid: true,
+            premium: Some(false),
+            ..Default::default()
+        };
         apply_account_status(&mut a, Ok(Some(free)), 200);
         assert!(!a.premium);
         assert_eq!(a.expires, 0);
@@ -2211,7 +2230,11 @@ mod account_tests {
     fn failed_check_keeps_what_was_known() {
         let mut a = account(true, 5);
         a.valid = Some(true);
-        apply_account_status(&mut a, Err(vz_plugins::PluginError::Failed("HTTP 503".into())), 9);
+        apply_account_status(
+            &mut a,
+            Err(vz_plugins::PluginError::Failed("HTTP 503".into())),
+            9,
+        );
         assert!(a.premium);
         assert_eq!((a.expires, a.valid, a.checked_at), (5, Some(true), 9));
         assert_eq!(a.note.as_deref(), Some("consulta falhou: HTTP 503"));

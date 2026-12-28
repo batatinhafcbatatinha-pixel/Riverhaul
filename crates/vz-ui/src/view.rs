@@ -5,9 +5,9 @@ use crate::{AccountRow, HostRow, LinkRow, PluginRow, SearchRow, Settings, Totals
 use std::path::Path;
 use std::time::Duration;
 use vz_engine::vz_core::config::{Config, Connections, DuplicateAction, ExtractWorkers, Theme};
+use vz_engine::vz_core::db::HostStats;
 use vz_engine::vz_core::fmt::{human_duration, human_size, human_speed};
 use vz_engine::vz_core::model::{LinkState, Package, PackageId};
-use vz_engine::vz_core::db::HostStats;
 use vz_engine::{AccountEntry, AddResult, Forecast, LinkView};
 
 /// Data local curta (dd/mm/aaaa) de um instante Unix.
@@ -45,7 +45,11 @@ pub fn account_row(a: &AccountEntry, now: i64) -> AccountRow {
         }
     } else if a.expires != 0 && a.expires - now < 7 * DAY {
         let days = (a.expires - now) / DAY;
-        if days == 0 { "Ativa, vence hoje".to_string() } else { format!("Ativa, vence em {days} d") }
+        if days == 0 {
+            "Ativa, vence hoje".to_string()
+        } else {
+            format!("Ativa, vence em {days} d")
+        }
     } else {
         "Ativa".to_string()
     };
@@ -55,10 +59,18 @@ pub fn account_row(a: &AccountEntry, now: i64) -> AccountRow {
     AccountRow {
         domain: a.domain.clone().into(),
         kind: if a.premium { "Premium" } else { "Comum" }.into(),
-        validity: if a.expires == 0 { "sem data".into() } else { format!("até {}", date_text(a.expires)).into() },
+        validity: if a.expires == 0 {
+            "sem data".into()
+        } else {
+            format!("até {}", date_text(a.expires)).into()
+        },
         status: status.into(),
         expired: a.expired || a.rejected,
-        checked: if a.checked_at == 0 { "nunca".into() } else { ago(now - a.checked_at).into() },
+        checked: if a.checked_at == 0 {
+            "nunca".into()
+        } else {
+            ago(now - a.checked_at).into()
+        },
         note: a.note.clone().unwrap_or_default().into(),
     }
 }
@@ -70,7 +82,11 @@ pub fn host_row(h: &HostStats) -> HostRow {
         failed: h.failed.to_string().into(),
         failed_any: h.failed > 0,
         data: human_size(h.bytes).into(),
-        speed: if h.bps > 0.0 { human_speed(h.bps).into() } else { "—".into() },
+        speed: if h.bps > 0.0 {
+            human_speed(h.bps).into()
+        } else {
+            "—".into()
+        },
         success: (h.success_percent / 100.0).clamp(0.0, 1.0) as f32,
         success_text: format!("{:.0}%", h.success_percent).into(),
     }
@@ -110,7 +126,11 @@ pub fn totals(day: u64, week: u64, month: u64, dupes: u64, seconds: f64) -> Tota
         week: human_size(week).into(),
         month: human_size(month).into(),
         dupes: human_size(dupes).into(),
-        saved_time: if seconds < 1.0 { "—".into() } else { human_duration(Duration::from_secs_f64(seconds)).into() },
+        saved_time: if seconds < 1.0 {
+            "—".into()
+        } else {
+            human_duration(Duration::from_secs_f64(seconds)).into()
+        },
     }
 }
 
@@ -316,13 +336,17 @@ pub fn settings_from(c: &Config) -> Settings {
 pub fn settings_from_with_keys(c: &Config, captcha_keys: &[String]) -> Settings {
     // Alvos do modo automático; com workers fixos, mostra os padrões.
     let auto = match c.extract_workers {
-        ExtractWorkers::Auto { max_cpu_percent, min_free_ram_mb, max_disk_percent } => {
-            (max_cpu_percent, min_free_ram_mb, max_disk_percent)
-        }
+        ExtractWorkers::Auto {
+            max_cpu_percent,
+            min_free_ram_mb,
+            max_disk_percent,
+        } => (max_cpu_percent, min_free_ram_mb, max_disk_percent),
         ExtractWorkers::Fixed(_) => match Config::default().extract_workers {
-            ExtractWorkers::Auto { max_cpu_percent, min_free_ram_mb, max_disk_percent } => {
-                (max_cpu_percent, min_free_ram_mb, max_disk_percent)
-            }
+            ExtractWorkers::Auto {
+                max_cpu_percent,
+                min_free_ram_mb,
+                max_disk_percent,
+            } => (max_cpu_percent, min_free_ram_mb, max_disk_percent),
             ExtractWorkers::Fixed(_) => (70, 2048, 90),
         },
     };
@@ -477,7 +501,10 @@ pub fn row(v: &LinkView, pkgs: &[Package], selected: bool) -> LinkRow {
     let downloading = l.state == LinkState::Downloading;
     // Chute do histórico do host, só para quem ainda vai baixar.
     let guess = v.guess.filter(|_| {
-        matches!(l.state, LinkState::Queued | LinkState::Collected | LinkState::Paused)
+        matches!(
+            l.state,
+            LinkState::Queued | LinkState::Collected | LinkState::Paused
+        )
     });
     LinkRow {
         id: l.id.0 as i32,
@@ -503,7 +530,11 @@ pub fn row(v: &LinkView, pkgs: &[Package], selected: bool) -> LinkRow {
         eta: if downloading {
             eta_text(v.eta).into()
         } else if let (Some(g), Some(rem)) = (guess, l.remaining()) {
-            format!("≈ {}", human_duration(Duration::from_secs_f64(rem as f64 / g))).into()
+            format!(
+                "≈ {}",
+                human_duration(Duration::from_secs_f64(rem as f64 / g))
+            )
+            .into()
         } else {
             "".into()
         },
@@ -555,20 +586,27 @@ fn package_row(
     selected: &std::collections::HashSet<i64>,
 ) -> LinkRow {
     let total = members.len();
-    let done = members.iter().filter(|v| v.link.state == LinkState::Finished).count();
+    let done = members
+        .iter()
+        .filter(|v| v.link.state == LinkState::Finished)
+        .count();
     let failed = members
         .iter()
         .filter(|v| matches!(v.link.state, LinkState::Failed { .. }))
         .count();
-    let active = members.iter().any(|v| v.link.state == LinkState::Downloading);
+    let active = members
+        .iter()
+        .any(|v| v.link.state == LinkState::Downloading);
     let known = members.iter().all(|v| v.link.size.is_some());
     let size: u64 = members.iter().filter_map(|v| v.link.size).sum();
     let got: u64 = members
         .iter()
-        .map(|v| match (v.link.state == LinkState::Finished, v.link.size) {
-            (true, Some(s)) => s,
-            _ => v.link.done,
-        })
+        .map(
+            |v| match (v.link.state == LinkState::Finished, v.link.size) {
+                (true, Some(s)) => s,
+                _ => v.link.done,
+            },
+        )
         .sum();
     let speed: f64 = members.iter().map(|v| v.speed).sum();
     let mut status = format!("{done} de {total} concluídos");
@@ -591,7 +629,13 @@ fn package_row(
         host: "".into(),
         state: state.into(),
         status: status.into(),
-        progress: if known && size > 0 { (got as f64 / size as f64).min(1.0) as f32 } else if done == total { 1.0 } else { 0.0 },
+        progress: if known && size > 0 {
+            (got as f64 / size as f64).min(1.0) as f32
+        } else if done == total {
+            1.0
+        } else {
+            0.0
+        },
         known_size: known,
         sizes: if !known {
             human_size(got).into()
@@ -600,7 +644,11 @@ fn package_row(
         } else {
             format!("{} de {}", human_size(got), human_size(size)).into()
         },
-        speed: if speed > 0.0 { human_speed(speed).into() } else { "".into() },
+        speed: if speed > 0.0 {
+            human_speed(speed).into()
+        } else {
+            "".into()
+        },
         eta: "".into(),
         priority: 0,
         selected: members.iter().all(|v| selected.contains(&v.link.id.0)),
@@ -706,10 +754,25 @@ mod tests {
         assert_eq!(s.speed_limit.as_str(), "3,0");
         assert_eq!(parse_limit(&s.speed_limit), Ok(Some(3 * 1024 * 1024)));
         assert!(!s.schedule_on);
-        assert_eq!((s.schedule_from, s.schedule_to, s.schedule_limit.as_str()), (0, 7, ""));
-        assert_eq!((s.workers, s.auto_cpu, s.auto_ram_gb, s.auto_disk), (0, 70, 2, 90));
-        let fixed = Config { extract_workers: ExtractWorkers::Fixed(3), ..Config::default() };
-        assert_eq!((settings_from(&fixed).workers, settings_from(&fixed).auto_disk), (3, 90));
+        assert_eq!(
+            (s.schedule_from, s.schedule_to, s.schedule_limit.as_str()),
+            (0, 7, "")
+        );
+        assert_eq!(
+            (s.workers, s.auto_cpu, s.auto_ram_gb, s.auto_disk),
+            (0, 70, 2, 90)
+        );
+        let fixed = Config {
+            extract_workers: ExtractWorkers::Fixed(3),
+            ..Config::default()
+        };
+        assert_eq!(
+            (
+                settings_from(&fixed).workers,
+                settings_from(&fixed).auto_disk
+            ),
+            (3, 90)
+        );
     }
 
     #[test]
@@ -800,9 +863,18 @@ mod tests {
         assert_eq!(account_row(&e(0, true), now).status, "Ativa");
         assert_eq!(account_row(&e(0, true), now).kind, "Premium");
         assert_eq!(account_row(&e(0, false), now).validity, "sem data");
-        assert_eq!(account_row(&e(now + 3 * day + 5, false), now).status, "Ativa, vence em 3 d");
-        assert_eq!(account_row(&e(now - day - 5, false), now).status, "Expirou ontem");
-        assert_eq!(account_row(&e(now - 10 * day, false), now).status, "Expirou há 10 dias");
+        assert_eq!(
+            account_row(&e(now + 3 * day + 5, false), now).status,
+            "Ativa, vence em 3 d"
+        );
+        assert_eq!(
+            account_row(&e(now - day - 5, false), now).status,
+            "Expirou ontem"
+        );
+        assert_eq!(
+            account_row(&e(now - 10 * day, false), now).status,
+            "Expirou há 10 dias"
+        );
         assert!(account_row(&e(now - 10 * day, false), now).expired);
         assert_eq!(account_row(&e(0, true), now).checked, "nunca");
         let checked = AccountEntry {
@@ -813,18 +885,38 @@ mod tests {
         };
         let r = account_row(&checked, now);
         assert_eq!((r.checked.as_str(), r.note.as_str()), ("há 2 h", "Pro"));
-        assert!(r.status.starts_with("Ativa, ") && r.status.ends_with(" livres"), "{}", r.status);
-        let refused = AccountEntry { rejected: true, ..e(0, true) };
-        assert_eq!(account_row(&refused, now).status, "Sessão recusada pelo site");
+        assert!(
+            r.status.starts_with("Ativa, ") && r.status.ends_with(" livres"),
+            "{}",
+            r.status
+        );
+        let refused = AccountEntry {
+            rejected: true,
+            ..e(0, true)
+        };
+        assert_eq!(
+            account_row(&refused, now).status,
+            "Sessão recusada pelo site"
+        );
         assert!(account_row(&refused, now).expired);
     }
 
     #[test]
     fn search_and_host_rows() {
         let r = search_row(-4, "a.zip", "h.com", "failed");
-        assert_eq!((r.origin.as_str(), r.state.as_str()), ("Histórico", "Falhou"));
+        assert_eq!(
+            (r.origin.as_str(), r.state.as_str()),
+            ("Histórico", "Falhou")
+        );
         assert_eq!(search_row(4, "a", "h", "queued").origin, "Fila");
-        let h = host_row(&HostStats { host: "h".into(), completed: 3, failed: 1, bytes: 0, bps: 0.0, success_percent: 75.0 });
+        let h = host_row(&HostStats {
+            host: "h".into(),
+            completed: 3,
+            failed: 1,
+            bytes: 0,
+            bps: 0.0,
+            success_percent: 75.0,
+        });
         assert_eq!((h.success_text.as_str(), h.speed.as_str()), ("75%", "—"));
         assert!(h.failed_any && (h.success - 0.75).abs() < 1e-6);
         assert_eq!(totals(0, 0, 0, 0, 0.0).saved_time, "—");

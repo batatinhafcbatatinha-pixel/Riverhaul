@@ -253,10 +253,20 @@ async fn package_folder_follows_template() {
     let dir = tempfile::tempdir().unwrap();
     let e = engine(dir.path(), |c| c.package_dir = "{host}/{pacote}".into());
     let r = e
-        .add_links(&["https://exemplo.org/f/a.bin".to_string()], Some("Meu: pacote"), false)
+        .add_links(
+            &["https://exemplo.org/f/a.bin".to_string()],
+            Some("Meu: pacote"),
+            false,
+        )
         .unwrap();
     let pkg = r.packages[0].0;
-    let dest = e.packages().unwrap().into_iter().find(|p| p.id == pkg).unwrap().dest;
+    let dest = e
+        .packages()
+        .unwrap()
+        .into_iter()
+        .find(|p| p.id == pkg)
+        .unwrap()
+        .dest;
     assert_eq!(dest, dir.path().join("exemplo.org").join("Meu_ pacote"));
 }
 

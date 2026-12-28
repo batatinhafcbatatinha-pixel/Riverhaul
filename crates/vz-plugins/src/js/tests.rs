@@ -318,7 +318,8 @@ export async function account(link, ctx) {
     let local = JsPlugin::load("t.js", &src, env.clone()).unwrap();
     // Plugin local não recebe a sessão do cofre: nada a consultar.
     assert_eq!(local.account_blocking("t.com").unwrap(), None);
-    let s = local.builtin().account_blocking("t.com").unwrap().unwrap();
+    let builtin = local.builtin();
+    let s = builtin.account_blocking("t.com").unwrap().unwrap();
     assert_eq!(
         s,
         AccountStatus {
@@ -330,11 +331,15 @@ export async function account(link, ctx) {
         }
     );
     // Sem conta para o domínio, não roda.
-    assert_eq!(local.builtin().account_blocking("outro.com").unwrap(), None);
+    assert_eq!(builtin.account_blocking("outro.com").unwrap(), None);
     // Plugin sem `account`: não sabe consultar.
-    let plain = JsPlugin::load("p.js", &format!("{HEAD} export async function resolve(l) {{ return l.url; }}"), env)
-        .unwrap()
-        .builtin();
+    let plain = JsPlugin::load(
+        "p.js",
+        &format!("{HEAD} export async function resolve(l) {{ return l.url; }}"),
+        env,
+    )
+    .unwrap()
+    .builtin();
     assert_eq!(plain.account_blocking("t.com").unwrap(), None);
 }
 

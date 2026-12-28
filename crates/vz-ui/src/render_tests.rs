@@ -22,26 +22,43 @@ fn desktop_pages() {
     ui.set_web_login(true);
     ui.set_captcha_host("exemplo.org".into());
     ui.set_totals(view::totals(28 << 20, 340 << 20, 1 << 30, 0, 95.0));
-    let hosts = [("pixeldrain.com", 12, 0, 75.0), ("gofile.io", 4, 2, 66.7), ("github.com", 30, 0, 100.0)]
-        .map(|(h, c, f, p)| {
-            view::host_row(&vz_engine::vz_core::db::HostStats {
-                host: h.into(),
-                completed: c,
-                failed: f,
-                bytes: c * (180 << 20),
-                bps: 14.0 * 1048576.0,
-                success_percent: p,
-            })
-        });
+    let hosts = [
+        ("pixeldrain.com", 12, 0, 75.0),
+        ("gofile.io", 4, 2, 66.7),
+        ("github.com", 30, 0, 100.0),
+    ]
+    .map(|(h, c, f, p)| {
+        view::host_row(&vz_engine::vz_core::db::HostStats {
+            host: h.into(),
+            completed: c,
+            failed: f,
+            bytes: c * (180 << 20),
+            bps: 14.0 * 1048576.0,
+            success_percent: p,
+        })
+    });
     ui.set_host_stats(ModelRc::new(VecModel::from(hosts.to_vec())));
     let now = vz_engine::vz_core::db::now();
-    let accounts = [("1fichier.com", true, now + 40 * 86_400), ("mega.nz", false, 0), ("rapidgator.net", true, now - 3 * 86_400)]
-        .map(|(d, p, e)| {
-            view::account_row(
-                &vz_engine::AccountEntry { domain: d.into(), premium: p, expires: e, expired: e != 0 && e < now, checked_at: now - 3_600, rejected: false, traffic_left: p.then_some(80 << 30), note: None },
-                now,
-            )
-        });
+    let accounts = [
+        ("1fichier.com", true, now + 40 * 86_400),
+        ("mega.nz", false, 0),
+        ("rapidgator.net", true, now - 3 * 86_400),
+    ]
+    .map(|(d, p, e)| {
+        view::account_row(
+            &vz_engine::AccountEntry {
+                domain: d.into(),
+                premium: p,
+                expires: e,
+                expired: e != 0 && e < now,
+                checked_at: now - 3_600,
+                rejected: false,
+                traffic_left: p.then_some(80 << 30),
+                note: None,
+            },
+            now,
+        )
+    });
     ui.set_accounts(ModelRc::new(VecModel::from(accounts.to_vec())));
     ui.set_vault_unlocked(true);
     ui.set_extract_passwords(2);

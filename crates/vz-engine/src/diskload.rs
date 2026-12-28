@@ -45,7 +45,9 @@ pub fn busiest_from_idle<'a>(items: impl IntoIterator<Item = (&'a str, f64)>) ->
         .into_iter()
         .filter(|(name, _)| *name != "_Total")
         .map(|(_, idle)| (100.0 - idle).clamp(0.0, 100.0))
-        .fold(None, |max: Option<f64>, b| Some(max.map_or(b, |m| m.max(b))))
+        .fold(None, |max: Option<f64>, b| {
+            Some(max.map_or(b, |m| m.max(b)))
+        })
 }
 
 #[cfg(windows)]
@@ -83,7 +85,11 @@ mod pdh {
                     PdhCloseQuery(query);
                     return None;
                 }
-                let mut q = Query { query, counter, primed: false };
+                let mut q = Query {
+                    query,
+                    counter,
+                    primed: false,
+                };
                 q.primed = PdhCollectQueryData(query) == 0;
                 Some(q)
             }
@@ -128,7 +134,8 @@ mod pdh {
                         while *i.szName.add(len) != 0 {
                             len += 1;
                         }
-                        let name = String::from_utf16_lossy(std::slice::from_raw_parts(i.szName, len));
+                        let name =
+                            String::from_utf16_lossy(std::slice::from_raw_parts(i.szName, len));
                         (name, i.FmtValue.Anonymous.doubleValue)
                     })
                     .collect();

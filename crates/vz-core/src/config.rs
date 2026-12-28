@@ -383,12 +383,25 @@ mod tests {
 
     #[test]
     fn speed_schedule_windows() {
-        let night = SpeedSchedule { from_hour: 22, to_hour: 6, limit: None };
+        let night = SpeedSchedule {
+            from_hour: 22,
+            to_hour: 6,
+            limit: None,
+        };
         assert!(night.contains(23) && night.contains(0) && night.contains(5));
         assert!(!night.contains(6) && !night.contains(12) && !night.contains(21));
-        let day = SpeedSchedule { from_hour: 9, to_hour: 18, limit: Some(1) };
+        let day = SpeedSchedule {
+            from_hour: 9,
+            to_hour: 18,
+            limit: Some(1),
+        };
         assert!(day.contains(9) && day.contains(17) && !day.contains(18));
-        assert!(!SpeedSchedule { from_hour: 3, to_hour: 3, limit: None }.contains(3));
+        assert!(!SpeedSchedule {
+            from_hour: 3,
+            to_hour: 3,
+            limit: None
+        }
+        .contains(3));
         let c = Config {
             speed_limit: Some(500),
             speed_schedule: Some(night),

@@ -14,6 +14,7 @@ const HOSTS: &[&str] = &[
     "dai.ly",
     "twitch.tv",
     "tiktok.com",
+    "pinterest.com",
     "soundcloud.com",
     "bilibili.com",
     "rumble.com",

@@ -180,6 +180,97 @@ fn tumblr_post_photos_and_video() {
 }
 
 #[test]
+fn pinterest_photo_video_and_pages() {
+    let api = |id: u32| {
+        let data =
+            format!(r#"{{"options":{{"field_set_key":"unauth_react_main_pin","id":"{id}"}}}}"#);
+        let data: String = data
+            .chars()
+            .map(|c| match c {
+                '{' => "%7B".into(),
+                '}' => "%7D".into(),
+                '"' => "%22".into(),
+                ':' => "%3A".into(),
+                ',' => "%2C".into(),
+                c => c.to_string(),
+            })
+            .collect();
+        format!("https://www.pinterest.com/resource/PinResource/get/?data={data}")
+    };
+    let body = |pin: &str| format!(r#"{{"resource_response":{{"data":{pin}}}}}"#);
+    let img = |n: &str| {
+        format!(
+            r#"{{"736x":{{"url":"https://i.pinimg.com/736x/{n}"}},"orig":{{"url":"https://i.pinimg.com/originals/{n}"}}}}"#
+        )
+    };
+    let photo = body(&format!(
+        r#"{{"title":"Uma foto","videos":null,"images":{}}}"#,
+        img("a.jpg")
+    ));
+    let video = body(&format!(
+        r#"{{"title":"","images":{},"videos":{{"video_list":{{
+            "V_HLSV4":{{"url":"https://v1.pinimg.com/v.m3u8","height":1920}},
+            "V_480P":{{"url":"https://v1.pinimg.com/480.mp4","height":480}},
+            "V_720P":{{"url":"https://v1.pinimg.com/720.mp4","height":1280}}}}}}}}"#,
+        img("capa.jpg")
+    ));
+    let hls = body(
+        r#"{"title":"Em partes","videos":{"video_list":{"V_HLSV4":{"url":"https://v1.pinimg.com/v.m3u8"}}}}"#,
+    );
+    let pages = body(&format!(
+        r#"{{"title":"Passo a passo","images":{},"story_pin_data":{{"pages":[
+            {{"blocks":[{{"image":{{"images":{}}}}},{{"text":"oi"}}]}},
+            {{"blocks":[{{"image":{{"images":{}}}}}]}}]}}}}"#,
+        img("capa.jpg"),
+        img("p1.jpg"),
+        img("p2.jpg")
+    ));
+    let p = plugin(
+        "pinterest.js",
+        Fake::default()
+            .json(&api(1), &photo)
+            .json(&api(2), &video)
+            .json(&api(3), &hls)
+            .json(&api(4), &pages)
+            .page(&api(5), 404, "")
+            .redirect(
+                "https://pin.it/abc",
+                "https://www.pinterest.com/pin/1/sent/?x=1",
+                "",
+            ),
+    );
+    let urls = |url: &str| -> Vec<String> {
+        assert!(p.expands(url), "{url}");
+        let items = p.expand_blocking(&link(url)).unwrap();
+        items.into_iter().map(|i| i.url).collect()
+    };
+    for url in [
+        "https://www.pinterest.com/pin/1/",
+        "https://br.pinterest.com/pin/uma-foto--1/?x=1",
+        "https://pin.it/abc",
+    ] {
+        assert_eq!(urls(url), ["https://i.pinimg.com/originals/a.jpg"]);
+    }
+    assert_eq!(
+        urls("https://www.pinterest.com/pin/2/"),
+        ["https://v1.pinimg.com/720.mp4"]
+    );
+    let split = urls("https://www.pinterest.com/pin/3/");
+    assert_eq!(split, ["https://www.pinterest.com/pin/3/#video"]);
+    assert!(!p.accepts(&split[0]));
+    assert_eq!(
+        urls("https://www.pinterest.com/pin/4/"),
+        [
+            "https://i.pinimg.com/originals/p1.jpg",
+            "https://i.pinimg.com/originals/p2.jpg"
+        ]
+    );
+    assert!(p
+        .expand_blocking(&link("https://www.pinterest.com/pin/5/"))
+        .is_err());
+}
+
+#[test]
 fn vikingfile_resolves_turnstile_with_service_or_waits_manual() {
     use crate::captcha::{CaptchaSolve, Challenge};
     use std::sync::{Arc, Mutex};

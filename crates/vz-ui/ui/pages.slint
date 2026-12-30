@@ -1,6 +1,6 @@
-import { LineEdit, CheckBox, ScrollView, ListView } from "std-widgets.slint";
+import { LineEdit, ScrollView, ListView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
-import { ToolButton, Chip, Figure, Th, Callout, Bar } from "widgets.slint";
+import { ToolButton, Chip, Figure, Th, Callout, Bar, Check } from "widgets.slint";
 
 export struct AccountRow {
     domain: string,
@@ -139,7 +139,7 @@ export component AccountsPage inherits Rectangle {
                             input-type: InputType.password;
                             accepted => { root.unlock(master.text); master.text = ""; }
                         }
-                        ToolButton { primary: true; text: "Abrir cofre"; clicked => { root.unlock(master.text); master.text = ""; } }
+                        ToolButton { y: (parent.height - self.height) / 2; primary: true; text: "Abrir cofre"; clicked => { root.unlock(master.text); master.text = ""; } }
                         Rectangle { horizontal-stretch: 1; }
                     }
                 }
@@ -204,13 +204,13 @@ export component AccountsPage inherits Rectangle {
                     : "Cole os cookies da sessão no formato nome=valor; outro=valor."; }
                 HorizontalLayout {
                     spacing: 8px;
-                    domain := LineEdit { horizontal-stretch: 2; placeholder-text: "Domínio, como 1fichier.com"; enabled: root.unlocked; }
+                    domain := LineEdit { horizontal-stretch: 2; placeholder-text: "Domínio, como youtube.com"; enabled: root.unlocked; }
                     validity := LineEdit { horizontal-stretch: 1; placeholder-text: "Validade AAAA-MM-DD"; enabled: root.unlocked; }
                 }
                 secret := LineEdit { placeholder-text: "Cookies da sessão"; input-type: InputType.password; enabled: root.unlocked; }
                 HorizontalLayout {
                     spacing: 8px;
-                    premium := CheckBox { text: "Conta premium"; enabled: root.unlocked; }
+                    premium := Check { text: "Conta premium"; enabled: root.unlocked; }
                     Rectangle { horizontal-stretch: 1; }
                     ToolButton { danger: true; text: "Remover conta"; enabled: root.unlocked && domain.text != ""; clicked => { root.save-account(domain.text, "", false, ""); } }
                     ToolButton { outline: true; text: "Importar cookies.txt…"; enabled: root.unlocked && domain.text != ""; clicked => { root.import-cookies(domain.text, premium.checked); } }
@@ -242,7 +242,7 @@ export component AccountsPage inherits Rectangle {
                 HorizontalLayout {
                     spacing: 8px;
                     pw := LineEdit { max-width: 320px; placeholder-text: "Senha"; input-type: InputType.password; enabled: root.unlocked; }
-                    ToolButton { outline: true; text: "Guardar"; enabled: root.unlocked && pw.text != ""; clicked => { root.save-account("", pw.text, false, ""); pw.text = ""; } }
+                    ToolButton { y: (parent.height - self.height) / 2; outline: true; text: "Guardar"; enabled: root.unlocked && pw.text != ""; clicked => { root.save-account("", pw.text, false, ""); pw.text = ""; } }
                     Rectangle { horizontal-stretch: 1; }
                 }
             }
@@ -287,9 +287,9 @@ export component StatsPage inherits Rectangle {
                 placeholder-text: "Buscar na fila e no histórico";
                 edited(t) => { root.filter = -1; root.run(t); }
             }
-            Chip { text: "Falhou"; active: root.filter == 0; clicked => { root.filter = root.filter == 0 ? -1 : 0; query.text = root.filter == 0 ? "falhou" : ""; root.run(query.text); } }
-            Chip { text: "Hoje"; active: root.filter == 1; clicked => { root.filter = root.filter == 1 ? -1 : 1; query.text = root.filter == 1 ? "hoje" : ""; root.run(query.text); } }
-            Chip { text: "> 1 GB"; active: root.filter == 2; clicked => { root.filter = root.filter == 2 ? -1 : 2; query.text = root.filter == 2 ? "> 1 GB" : ""; root.run(query.text); } }
+            Chip { y: (parent.height - self.height) / 2; text: "Falhou"; active: root.filter == 0; clicked => { root.filter = root.filter == 0 ? -1 : 0; query.text = root.filter == 0 ? "falhou" : ""; root.run(query.text); } }
+            Chip { y: (parent.height - self.height) / 2; text: "Hoje"; active: root.filter == 1; clicked => { root.filter = root.filter == 1 ? -1 : 1; query.text = root.filter == 1 ? "hoje" : ""; root.run(query.text); } }
+            Chip { y: (parent.height - self.height) / 2; text: "> 1 GB"; active: root.filter == 2; clicked => { root.filter = root.filter == 2 ? -1 : 2; query.text = root.filter == 2 ? "> 1 GB" : ""; root.run(query.text); } }
             Rectangle { horizontal-stretch: 1; }
         }
 

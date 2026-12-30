@@ -51,12 +51,6 @@ component Row inherits Rectangle {
     height: root.item.header ? 34px : Theme.row-h;
     background: root.item.selected ? Theme.selected : ta.has-hover ? Theme.hover : root.item.header ? Theme.bg : odd ? Theme.surface-alt : Theme.surface;
 
-    property <color> state-color: item.state == "finished" ? Theme.ok
-        : item.state == "failed" ? Theme.err
-        : item.state == "waiting" || item.state == "skipped" ? Theme.warn
-        : item.state == "downloading" || item.state == "verifying" || item.state == "extracting" ? Theme.accent
-        : Theme.muted;
-
     if !root.item.header: HorizontalLayout {
         padding-left: 16px;
         padding-right: 16px;
@@ -78,31 +72,19 @@ component Row inherits Rectangle {
                 }
             }
             Text {
-                text: item.package + "  ·  " + item.host;
+                text: item.package + " em " + item.host;
                 color: Theme.muted;
                 font-size: Theme.fs-small;
                 overflow: elide;
             }
         }
-        HorizontalLayout {
+        Text {
             width: 190px;
-            spacing: 7px;
-            alignment: start;
-            Rectangle {
-                y: (parent.height - self.height) / 2;
-                width: 6px;
-                height: 6px;
-                border-radius: 3px;
-                background: root.state-color;
-            }
-            Text {
-                text: item.status;
-                color: item.state == "failed" ? Theme.err : Theme.text;
-                font-size: Theme.fs-small;
-                vertical-alignment: center;
-                overflow: elide;
-                width: 177px;
-            }
+            text: item.status;
+            color: item.state == "failed" ? Theme.err : item.state == "waiting" || item.state == "skipped" ? Theme.warn : Theme.text;
+            font-size: Theme.fs-small;
+            vertical-alignment: center;
+            overflow: elide;
         }
         VerticalLayout {
             width: 200px;

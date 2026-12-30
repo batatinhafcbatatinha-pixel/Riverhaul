@@ -1,6 +1,6 @@
-import { TextEdit, LineEdit, CheckBox, Palette, ComboBox, SpinBox } from "std-widgets.slint";
+import { TextEdit, LineEdit, Palette, ComboBox, SpinBox } from "std-widgets.slint";
 import { Theme } from "theme.slint";
-import { NavItem, Stat, ToolButton, Divider } from "widgets.slint";
+import { NavItem, Stat, ToolButton, Divider, Check } from "widgets.slint";
 import { AccountsPage, StatsPage, AccountRow, HostRow, SearchRow, Totals } from "pages.slint";
 import { DownloadsPage, LinkRow } from "downloads.slint";
 import { SettingsPage, Settings, PluginRow } from "settings.slint";
@@ -70,9 +70,9 @@ component AddDialog inherits Rectangle {
             HorizontalLayout {
                 spacing:12px;
                 ComboBox {model:["Extração padrão","Extrair ao concluir","Não extrair"];current-index <=> root.extract-mode;}
-                ToolButton { outline: true; text: "Importar…"; clicked => { root.import-links(); } }
-                CheckBox {text:"Vídeo"; checked <=> root.custom-video;}
-                CheckBox { text: "Iniciar já"; checked <=> root.start-now; }
+                ToolButton { y: (parent.height - self.height) / 2; outline: true; text: "Importar…"; clicked => { root.import-links(); } }
+                Check {text:"Vídeo"; checked <=> root.custom-video;}
+                Check { text: "Iniciar já"; checked <=> root.start-now; }
             }
             if root.custom-video: VerticalLayout {
                 spacing:6px;
@@ -87,7 +87,7 @@ component AddDialog inherits Rectangle {
                     spacing:8px;
                     LineEdit {placeholder-text:"Idioma do áudio";text <=> root.video.video-audio;}
                     LineEdit {placeholder-text:"Idioma da legenda";text <=> root.video.video-subtitles;}
-                    CheckBox {text:"SRT separado";checked <=> root.video.video-srt;}
+                    Check {text:"SRT separado";checked <=> root.video.video-srt;}
                 }
                 HorizontalLayout {
                     spacing: 8px;

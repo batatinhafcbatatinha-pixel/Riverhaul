@@ -2,7 +2,7 @@ use thiserror::Error;
 
 #[derive(Debug, Error)]
 pub enum NetError {
-    #[error("o servidor respondeu HTTP {0}")]
+    #[error("HTTP {0} do servidor")]
     Http(u16),
     #[error("{}", describe(.0))]
     Request(#[from] reqwest::Error),

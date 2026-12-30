@@ -74,7 +74,7 @@ component Section inherits VerticalLayout {
     in property <string> title;
     spacing: 0px;
     padding-top: 18px;
-    Text {
+    if root.title != "": Text {
         text: root.title;
         color: Theme.text;
         font-size: Theme.fs-section;
@@ -119,6 +119,7 @@ export component SettingsPage inherits Rectangle {
                 Rectangle { width: 12px; }
                 if !root.plugins-only: ToolButton { text: "Salvar"; primary: true; clicked => { root.save(root.s); } }
             }
+            Rectangle { height: 12px; }
             filter := LineEdit {placeholder-text:root.plugins-only?"Pesquisar plugins e domínios":"Pesquisar configurações"; }
 
             if !root.plugins-only && root.matches(filter.text,"downloads sites coletar autostart horário madrugada agenda faixa pasta destino subpasta modelo variáveis paralelo conexões velocidade coletar capturar links área transferência"): Section {
@@ -130,7 +131,7 @@ export component SettingsPage inherits Rectangle {
                         spacing: 6px;
                         width: 380px;
                         LineEdit { text <=> root.s.download-dir; }
-                        ToolButton { outline: true; text: "Escolher…"; clicked => { root.pick-folder(); } }
+                        ToolButton { y: (parent.height - self.height) / 2; outline: true; text: "Escolher…"; clicked => { root.pick-folder(); } }
                     }
                 }
                 FormRow {
@@ -364,7 +365,6 @@ export component SettingsPage inherits Rectangle {
             }
 
             if root.plugins-only: Section {
-                title: "PLUGINS";
                 HorizontalLayout {
                     padding-top: 4px;
                     padding-bottom: 8px;

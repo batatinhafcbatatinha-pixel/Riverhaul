@@ -204,6 +204,62 @@ export component FormRow inherits Rectangle {
     }
 }
 
+// Caixa de seleção com a cor do app (a nativa usa a do sistema).
+export component Check inherits Rectangle {
+    in property <string> text;
+    in property <bool> enabled: true;
+    in-out property <bool> checked;
+    min-height: 28px;
+    min-width: box.width + 8px + check-label.preferred-width;
+    horizontal-stretch: 0;
+    forward-focus: fs;
+    accessible-role: checkbox;
+    accessible-label: root.text;
+    accessible-checkable: true;
+    accessible-checked: root.checked;
+    accessible-enabled: root.enabled;
+    accessible-action-default => { root.flip(); }
+    function flip() { if root.enabled { root.checked = !root.checked; } }
+    fs := FocusScope {
+        enabled: root.enabled;
+        key-pressed(e) => {
+            if e.text == " " { root.flip(); return accept; }
+            reject
+        }
+    }
+    box := Rectangle {
+        x: 0;
+        width: 16px;
+        height: 16px;
+        border-radius: 3px;
+        border-width: root.checked && !fs.has-focus ? 0px : 1px;
+        border-color: fs.has-focus ? Theme.text : ta.has-hover && root.enabled ? Theme.muted : Theme.faint;
+        background: root.checked ? Theme.accent.with-alpha(root.enabled ? 1 : 0.35) : transparent;
+        if root.checked: Path {
+            width: 8px;
+            height: 6px;
+            viewbox-width: 8;
+            viewbox-height: 6;
+            commands: "M 0.5 3 L 3 5.5 L 7.5 0.5";
+            stroke: Theme.accent-text;
+            stroke-width: 1.6px;
+        }
+    }
+    check-label := Text {
+        x: box.width + 8px;
+        height: 100%;
+        text: root.text;
+        color: root.enabled ? Theme.text : Theme.faint;
+        font-size: Theme.fs;
+        vertical-alignment: center;
+    }
+    ta := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: root.enabled ? pointer : default;
+        clicked => { root.flip(); fs.focus(); }
+    }
+}
+
 // Interruptor com a cor de destaque do app (o nativo usa a do sistema).
 export component Toggle inherits Rectangle {
     in-out property <bool> checked;

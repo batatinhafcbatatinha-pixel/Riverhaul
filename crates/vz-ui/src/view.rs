@@ -127,7 +127,7 @@ pub fn totals(day: u64, week: u64, month: u64, dupes: u64, seconds: f64) -> Tota
         month: human_size(month).into(),
         dupes: human_size(dupes).into(),
         saved_time: if seconds < 1.0 {
-            "—".into()
+            "0 s".into()
         } else {
             human_duration(Duration::from_secs_f64(seconds)).into()
         },
@@ -479,9 +479,9 @@ pub fn status_text(v: &LinkView) -> String {
             None => format!("Aguardando: {reason}"),
         },
         LinkState::Downloading if v.connections > 1 => {
-            format!("Baixando · {} conexões", v.connections)
+            format!("Baixando, {} conexões", v.connections)
         }
-        LinkState::Downloading if v.connections == 1 => "Baixando · 1 conexão".into(),
+        LinkState::Downloading if v.connections == 1 => "Baixando, 1 conexão".into(),
         LinkState::Downloading => "Conectando…".into(),
         LinkState::Paused => "Pausado".into(),
         LinkState::Verifying => "Verificando…".into(),
@@ -499,7 +499,7 @@ fn sizes_text(v: &LinkView) -> String {
         (Some(s), _) if l.done > 0 => format!("{} de {}", human_size(l.done), human_size(s)),
         (Some(s), _) => human_size(s),
         (None, _) if l.done > 0 => human_size(l.done),
-        (None, _) => "—".into(),
+        (None, _) => String::new(),
     }
 }
 
@@ -526,7 +526,7 @@ pub fn row(v: &LinkView, pkgs: &[Package], selected: bool) -> LinkRow {
         name: l.name.clone().into(),
         package: package_name(pkgs, l.package).into(),
         host: match l.speed_limit {
-            Some(b) => format!("{}  ·  até {}", l.host, human_speed(b as f64)).into(),
+            Some(b) => format!("{}, até {}", l.host, human_speed(b as f64)).into(),
             None => l.host.clone().into(),
         },
         state: l.state.kind().into(),
@@ -955,7 +955,7 @@ mod tests {
         });
         assert_eq!((h.success_text.as_str(), h.speed.as_str()), ("75%", "—"));
         assert!(h.failed_any && (h.success - 0.75).abs() < 1e-6);
-        assert_eq!(totals(0, 0, 0, 0, 0.0).saved_time, "—");
+        assert_eq!(totals(0, 0, 0, 0, 0.0).saved_time, "0 s");
     }
 
     #[test]

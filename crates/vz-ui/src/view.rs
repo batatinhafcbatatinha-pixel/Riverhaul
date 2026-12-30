@@ -7,6 +7,7 @@ use std::time::Duration;
 use vz_engine::vz_core::config::{Config, Connections, DuplicateAction, ExtractWorkers, Theme};
 use vz_engine::vz_core::db::HostStats;
 use vz_engine::vz_core::fmt::{human_duration, human_size, human_speed};
+use vz_engine::vz_core::lang::{decimal, english, message as translated, tr, trf};
 use vz_engine::vz_core::model::{LinkState, Package, PackageId};
 use vz_engine::{AccountEntry, AddResult, Forecast, LinkView};
 
@@ -16,18 +17,21 @@ fn date_text(unix: i64) -> String {
     chrono::Local
         .timestamp_opt(unix, 0)
         .single()
-        .map(|d| d.format("%d/%m/%Y").to_string())
+        .map(|d| {
+            let shape = if english() { "%Y-%m-%d" } else { "%d/%m/%Y" };
+            d.format(shape).to_string()
+        })
         .unwrap_or_default()
 }
 
 /// "há 5 min", "há 3 h", "há 2 dias".
 fn ago(secs: i64) -> String {
     match secs.max(0) {
-        s if s < 90 => "agora".into(),
-        s if s < 3_600 => format!("há {} min", s / 60),
-        s if s < 86_400 => format!("há {} h", s / 3_600),
-        s if s < 2 * 86_400 => "ontem".into(),
-        s => format!("há {} dias", s / 86_400),
+        s if s < 90 => tr("agora").into(),
+        s if s < 3_600 => trf("há {} min", &[&(s / 60)]),
+        s if s < 86_400 => trf("há {} h", &[&(s / 3_600)]),
+        s if s < 2 * 86_400 => tr("ontem").into(),
+        s => trf("há {} dias", &[&(s / 86_400)]),
     }
 }
 
@@ -35,43 +39,43 @@ fn ago(secs: i64) -> String {
 pub fn account_row(a: &AccountEntry, now: i64) -> AccountRow {
     const DAY: i64 = 86_400;
     let mut status = if a.rejected {
-        "Sessão recusada pelo site".to_string()
+        tr("Sessão recusada pelo site").to_string()
     } else if a.expired {
         let days = (now - a.expires) / DAY;
         match days {
-            0 => "Expirou hoje".to_string(),
-            1 => "Expirou ontem".to_string(),
-            d => format!("Expirou há {d} dias"),
+            0 => tr("Expirou hoje").to_string(),
+            1 => tr("Expirou ontem").to_string(),
+            d => trf("Expirou há {} dias", &[&d]),
         }
     } else if a.expires != 0 && a.expires - now < 7 * DAY {
         let days = (a.expires - now) / DAY;
         if days == 0 {
-            "Ativa, vence hoje".to_string()
+            tr("Ativa, vence hoje").to_string()
         } else {
-            format!("Ativa, vence em {days} d")
+            trf("Ativa, vence em {} d", &[&days])
         }
     } else {
-        "Ativa".to_string()
+        tr("Ativa").to_string()
     };
     if let Some(t) = a.traffic_left.filter(|_| !a.rejected && !a.expired) {
-        status.push_str(&format!(", {} livres", human_size(t)));
+        status.push_str(&trf(", {} livres", &[&human_size(t)]));
     }
     AccountRow {
         domain: a.domain.clone().into(),
-        kind: if a.premium { "Premium" } else { "Comum" }.into(),
+        kind: if a.premium { "Premium" } else { tr("Comum") }.into(),
         validity: if a.expires == 0 {
-            "sem data".into()
+            tr("sem data").into()
         } else {
-            format!("até {}", date_text(a.expires)).into()
+            trf("até {}", &[&date_text(a.expires)]).into()
         },
         status: status.into(),
         expired: a.expired || a.rejected,
         checked: if a.checked_at == 0 {
-            "nunca".into()
+            tr("nunca").into()
         } else {
             ago(now - a.checked_at).into()
         },
-        note: a.note.clone().unwrap_or_default().into(),
+        note: translated(a.note.as_deref().unwrap_or_default()).into(),
     }
 }
 
@@ -92,9 +96,9 @@ pub fn host_row(h: &HostStats) -> HostRow {
     }
 }
 
-/// Estado gravado no índice de busca, em português.
+/// Estado gravado no índice de busca, na língua da interface.
 fn state_label(state: &str) -> &str {
-    match state {
+    tr(match state {
         "collected" => "No coletor",
         "queued" => "Na fila",
         "waiting" => "Aguardando",
@@ -106,12 +110,12 @@ fn state_label(state: &str) -> &str {
         "failed" => "Falhou",
         "skipped" => "Ignorado",
         other => other,
-    }
+    })
 }
 
 pub fn search_row(id: i64, name: &str, host: &str, state: &str) -> SearchRow {
     SearchRow {
-        origin: if id < 0 { "Histórico" } else { "Fila" }.into(),
+        origin: tr(if id < 0 { "Histórico" } else { "Fila" }).into(),
         name: name.into(),
         host: host.into(),
         state: state_label(state).into(),
@@ -175,64 +179,76 @@ pub fn parse_limit(s: &str) -> Result<Option<u64>, String> {
     }
     let v: f64 = t
         .parse()
-        .map_err(|_| format!("Limite inválido: \"{s}\". Use um número em MB/s."))?;
+        .map_err(|_| trf("Limite inválido: \"{}\". Use um número em MB/s.", &[&s]))?;
     if !(v.is_finite() && v >= 0.0) {
-        return Err("O limite precisa ser um número positivo.".into());
+        return Err(tr("O limite precisa ser um número positivo.").into());
     }
     let bytes = (v * 1024.0 * 1024.0) as u64;
     Ok((bytes > 0).then_some(bytes))
 }
 
+/// O texto do singular (sem lacuna) ou o do plural, com o número.
 fn plural(n: usize, one: &str, many: &str) -> String {
-    format!("{n} {}", if n == 1 { one } else { many })
+    if n == 1 {
+        tr(one).to_string()
+    } else {
+        trf(many, &[&n])
+    }
 }
 
 /// Resumo de "adicionar links" para o aviso: (texto, é alerta?).
-/// `added_to` diz para onde foram ("a lista", "o Coletor"…).
-pub fn add_message(r: &AddResult, added_to: &str) -> Option<(String, bool)> {
+/// `queued` diz se foram para a fila ou para o Coletor.
+pub fn add_message(r: &AddResult, queued: bool) -> Option<(String, bool)> {
     let added: usize = r.packages.iter().map(|(_, l)| l.len()).sum();
     let mut parts = Vec::new();
     if added > 0 {
-        parts.push(format!(
-            "{} para {added_to}",
-            plural(added, "link adicionado", "links adicionados")
-        ));
+        parts.push(if queued {
+            plural(
+                added,
+                "1 link adicionado para a fila",
+                "{} links adicionados para a fila",
+            )
+        } else {
+            plural(
+                added,
+                "1 link adicionado para o Coletor",
+                "{} links adicionados para o Coletor",
+            )
+        });
     }
     if !r.duplicates.is_empty() {
-        parts.push(format!(
-            "{} já {} na lista",
-            plural(r.duplicates.len(), "link", "links"),
-            if r.duplicates.len() == 1 {
-                "estava"
-            } else {
-                "estavam"
-            }
+        parts.push(plural(
+            r.duplicates.len(),
+            "1 link já estava na lista",
+            "{} links já estavam na lista",
         ));
     }
     if !r.blocked.is_empty() {
         let mut domains: Vec<&str> = r.blocked.iter().map(|(_, d)| d.as_str()).collect();
         domains.dedup();
-        parts.push(format!(
-            "{} de domínio bloqueado ({})",
-            plural(r.blocked.len(), "link recusado", "links recusados"),
-            domains.join(", ")
-        ));
+        let domains = domains.join(", ");
+        parts.push(match r.blocked.len() {
+            1 => trf("1 link recusado de domínio bloqueado ({})", &[&domains]),
+            n => trf(
+                "{} links recusados de domínio bloqueado ({})",
+                &[&n, &domains],
+            ),
+        });
     }
     if !r.executables.is_empty() {
         let names = match r.executables.as_slice() {
             [one] => one.clone(),
-            [a, b] => format!("{a} e {b}"),
-            [a, rest @ ..] => format!("{a} e mais {}", rest.len()),
+            [a, b] => trf("{} e {}", &[a, b]),
+            [a, rest @ ..] => trf("{} e mais {}", &[a, &rest.len()]),
             [] => unreachable!(),
         };
-        parts.push(format!(
-            "atenção: {names} {} executáve{}, só abra se confiar na origem",
+        parts.push(trf(
             if r.executables.len() == 1 {
-                "é"
+                "atenção: {} é executável, só abra se confiar na origem"
             } else {
-                "são"
+                "atenção: {} são executáveis, só abra se confiar na origem"
             },
-            if r.executables.len() == 1 { "l" } else { "is" }
+            &[&names],
         ));
     }
     if parts.is_empty() {
@@ -249,29 +265,34 @@ pub fn add_message(r: &AddResult, added_to: &str) -> Option<(String, bool)> {
 /// pararam por isso até agora (incluindo este).
 pub fn space_text(name: &str, pending: usize, need: u64, free: u64, dir: &Path) -> String {
     let who = if pending <= 1 {
-        format!("«{name}»")
+        trf("«{}»", &[&name])
     } else {
-        format!("{pending} downloads (o último é «{name}»)")
+        trf("{} downloads (o último é «{}»)", &[&pending, &name])
     };
-    format!(
-        "Não há espaço para {who} em {}: precisa de {}, há {} livres.",
-        dir.display(),
-        human_size(need),
-        human_size(free)
+    trf(
+        "Não há espaço para {} em {}: precisa de {}, há {} livres.",
+        &[&who, &dir.display(), &human_size(need), &human_size(free)],
     )
 }
 
 /// Título e texto do pedido de senha (vindo do link ou de um compactado).
 pub fn password_texts(package: &str, file: &str, archive: bool, message: &str) -> (String, String) {
+    let message = translated(message);
     if archive {
         (
-            "Arquivo com senha".into(),
-            format!("{message}. Informe a senha do pacote «{package}» para poder extrair."),
+            tr("Arquivo com senha").into(),
+            trf(
+                "{}. Informe a senha do pacote «{}» para poder extrair.",
+                &[&message, &package],
+            ),
         )
     } else {
         (
-            "O link pede senha".into(),
-            format!("{file}: {message}. Com a senha, o download tenta de novo sozinho."),
+            tr("O link pede senha").into(),
+            trf(
+                "{}: {}. Com a senha, o download tenta de novo sozinho.",
+                &[&file, &message],
+            ),
         )
     }
 }
@@ -279,11 +300,11 @@ pub fn password_texts(package: &str, file: &str, archive: bool, message: &str) -
 /// Título e texto ao definir a senha de um pacote pela barra de ferramentas.
 pub fn password_edit_texts(package: &str, has: bool) -> (String, String) {
     (
-        format!("Senha do pacote «{package}»"),
+        trf("Senha do pacote «{}»", &[&package]),
         if has {
-            "O pacote já tem uma senha; a nova substitui a anterior.".into()
+            tr("O pacote já tem uma senha; a nova substitui a anterior.").into()
         } else {
-            "Para links protegidos e arquivos compactados com senha.".into()
+            tr("Para links protegidos e arquivos compactados com senha.").into()
         },
     )
 }
@@ -294,9 +315,9 @@ pub fn plugin_row(p: &vz_engine::vz_plugins::PluginInfo) -> PluginRow {
         name: p.name.as_str().into(),
         version: p.version.as_str().into(),
         origin: match p.source {
-            Source::Builtin => "embutido".into(),
-            Source::Signed => "assinado".into(),
-            Source::File(_) => "pasta de plugins".into(),
+            Source::Builtin => tr("embutido").into(),
+            Source::Signed => tr("assinado").into(),
+            Source::File(_) => tr("pasta de plugins").into(),
         },
         domains: p.domains.join(", ").into(),
     }
@@ -311,27 +332,29 @@ pub fn plugins_message(
     if let Some(first) = errors.first() {
         let more = match errors.len() {
             1 => String::new(),
-            n => format!(" (e mais {})", n - 1),
+            n => trf(" (e mais {})", &[&(n - 1)]),
         };
         return Some((
-            format!("Plugin com erro, a versão anterior continua: {first}{more}"),
+            trf(
+                "Plugin com erro, a versão anterior continua: {}{}",
+                &[&translated(first), &more],
+            ),
             true,
         ));
     }
     let mut parts = Vec::new();
     if !loaded.is_empty() {
-        parts.push(format!(
-            "{} {}",
+        parts.push(trf(
             if loaded.len() == 1 {
-                "Plugin carregado:"
+                "Plugin carregado: {}"
             } else {
-                "Plugins carregados:"
+                "Plugins carregados: {}"
             },
-            loaded.join(", ")
+            &[&loaded.join(", ")],
         ));
     }
     if !removed.is_empty() {
-        parts.push(format!("Plugin removido: {}", removed.join(", ")));
+        parts.push(trf("Plugin removido: {}", &[&removed.join(", ")]));
     }
     (!parts.is_empty()).then(|| (parts.join(" · "), false))
 }
@@ -339,7 +362,7 @@ pub fn plugins_message(
 /// Bytes/s → "3,0" (MB/s com vírgula); sem limite → vazio.
 fn limit_text(limit: Option<u64>) -> String {
     limit
-        .map(|b| format!("{:.1}", b as f64 / 1024.0 / 1024.0).replace('.', ","))
+        .map(|b| decimal(format!("{:.1}", b as f64 / 1024.0 / 1024.0)))
         .unwrap_or_default()
 }
 
@@ -377,7 +400,14 @@ pub fn settings_from_with_keys(c: &Config, captcha_keys: &[String]) -> Settings 
     };
     Settings {
         download_dir: c.download_dir.display().to_string().into(),
-        package_dir: c.package_dir.clone().into(),
+        package_dir: if english() {
+            c.package_dir
+                .replace("{pacote}", "{package}")
+                .replace("{data}", "{date}")
+                .into()
+        } else {
+            c.package_dir.clone().into()
+        },
         max_parallel: if c.max_parallel == 0 {
             5
         } else {
@@ -467,28 +497,28 @@ pub fn matches(v: &LinkView, pkgs: &[Package], needle: &str) -> bool {
 
 pub fn status_text(v: &LinkView) -> String {
     match &v.link.state {
-        LinkState::Collected => "Coletado".into(),
-        LinkState::Queued => "Na fila".into(),
+        LinkState::Collected => tr("Coletado").into(),
+        LinkState::Queued => tr("Na fila").into(),
         LinkState::Waiting { reason } => match vz_engine::retry_info(reason) {
             Some((until, message)) => {
                 let at = chrono::DateTime::from_timestamp(until as i64, 0)
                     .map(|t| t.with_timezone(&chrono::Local).format("%H:%M").to_string())
                     .unwrap_or_default();
-                format!("Aguardando até {at}: {message}")
+                trf("Aguardando até {}: {}", &[&at, &translated(message)])
             }
-            None => format!("Aguardando: {reason}"),
+            None => trf("Aguardando: {}", &[&translated(reason)]),
         },
         LinkState::Downloading if v.connections > 1 => {
-            format!("Baixando, {} conexões", v.connections)
+            trf("Baixando, {} conexões", &[&v.connections])
         }
-        LinkState::Downloading if v.connections == 1 => "Baixando, 1 conexão".into(),
-        LinkState::Downloading => "Conectando…".into(),
-        LinkState::Paused => "Pausado".into(),
-        LinkState::Verifying => "Verificando…".into(),
-        LinkState::Extracting => "Extraindo…".into(),
-        LinkState::Finished => "Concluído".into(),
-        LinkState::Failed { reason } => format!("Falhou: {reason}"),
-        LinkState::Skipped { reason } => format!("Ignorado: {reason}"),
+        LinkState::Downloading if v.connections == 1 => tr("Baixando, 1 conexão").into(),
+        LinkState::Downloading => tr("Conectando…").into(),
+        LinkState::Paused => tr("Pausado").into(),
+        LinkState::Verifying => tr("Verificando…").into(),
+        LinkState::Extracting => tr("Extraindo…").into(),
+        LinkState::Finished => tr("Concluído").into(),
+        LinkState::Failed { reason } => trf("Falhou: {}", &[&translated(reason)]),
+        LinkState::Skipped { reason } => trf("Ignorado: {}", &[&translated(reason)]),
     }
 }
 
@@ -496,7 +526,7 @@ fn sizes_text(v: &LinkView) -> String {
     let l = &v.link;
     match (l.size, &l.state) {
         (Some(s), LinkState::Finished) => human_size(s),
-        (Some(s), _) if l.done > 0 => format!("{} de {}", human_size(l.done), human_size(s)),
+        (Some(s), _) if l.done > 0 => trf("{} de {}", &[&human_size(l.done), &human_size(s)]),
         (Some(s), _) => human_size(s),
         (None, _) if l.done > 0 => human_size(l.done),
         (None, _) => String::new(),
@@ -526,7 +556,7 @@ pub fn row(v: &LinkView, pkgs: &[Package], selected: bool) -> LinkRow {
         name: l.name.clone().into(),
         package: package_name(pkgs, l.package).into(),
         host: match l.speed_limit {
-            Some(b) => format!("{}, até {}", l.host, human_speed(b as f64)).into(),
+            Some(b) => trf("{}, até {}", &[&l.host, &human_speed(b as f64)]).into(),
             None => l.host.clone().into(),
         },
         state: l.state.kind().into(),
@@ -627,9 +657,9 @@ fn package_row(
         )
         .sum();
     let speed: f64 = members.iter().map(|v| v.speed).sum();
-    let mut status = format!("{done} de {total} concluídos");
+    let mut status = trf("{} de {} concluídos", &[&done, &total]);
     if failed > 0 {
-        status.push_str(&format!(", {failed} com falha"));
+        status.push_str(&trf(", {} com falha", &[&failed]));
     }
     let state = if done == total {
         "finished"
@@ -660,7 +690,7 @@ fn package_row(
         } else if got >= size {
             human_size(size).into()
         } else {
-            format!("{} de {}", human_size(got), human_size(size)).into()
+            trf("{} de {}", &[&human_size(got), &human_size(size)]).into()
         },
         speed: if speed > 0.0 {
             human_speed(speed).into()
@@ -684,16 +714,21 @@ pub fn finish_text(f: &Forecast, pending: usize) -> String {
         Some(d) => {
             let at = chrono::Local::now() + chrono::Duration::from_std(d).unwrap_or_default();
             let when = if d >= Duration::from_secs(20 * 3600) {
-                at.format("%d/%m %H:%M").to_string()
+                at.format(if english() {
+                    "%b %-d %H:%M"
+                } else {
+                    "%d/%m %H:%M"
+                })
+                .to_string()
             } else {
                 at.format("%H:%M").to_string()
             };
             // Com tamanhos pendentes, é só um mínimo.
             let prefix = if f.partial { "≥ " } else { "" };
-            format!("{prefix}{when} (em {})", human_duration(d))
+            format!("{prefix}{when}{}", trf(" (em {})", &[&human_duration(d)]))
         }
-        None if f.speed <= 0.0 => "aguardando velocidade".into(),
-        None => "calculando…".into(),
+        None if f.speed <= 0.0 => tr("aguardando velocidade").into(),
+        None => tr("calculando…").into(),
     }
 }
 
@@ -819,8 +854,8 @@ mod tests {
             ..AddResult::default()
         };
         assert_eq!(
-            add_message(&r, "a lista"),
-            Some(("2 links adicionados para a lista".into(), false))
+            add_message(&r, true),
+            Some(("2 links adicionados para a fila".into(), false))
         );
         r.duplicates = vec!["u".into()];
         r.blocked = vec![
@@ -828,20 +863,20 @@ mod tests {
             ("y".into(), "ruim.net".into()),
         ];
         r.executables = vec!["setup.exe".into()];
-        let (text, alert) = add_message(&r, "a lista").unwrap();
+        let (text, alert) = add_message(&r, true).unwrap();
         assert!(alert);
         assert_eq!(
             text,
-            "2 links adicionados para a lista · 1 link já estava na lista · \
+            "2 links adicionados para a fila · 1 link já estava na lista · \
              2 links recusados de domínio bloqueado (ruim.net) · \
              atenção: setup.exe é executável, só abra se confiar na origem"
         );
-        assert_eq!(add_message(&AddResult::default(), "a lista"), None);
+        assert_eq!(add_message(&AddResult::default(), true), None);
         let only_exe = AddResult {
             executables: vec!["a.exe".into(), "b.msi".into(), "c.bat".into()],
             ..AddResult::default()
         };
-        assert!(add_message(&only_exe, "a lista")
+        assert!(add_message(&only_exe, true)
             .unwrap()
             .0
             .starts_with("Atenção: a.exe e mais 2 são executáveis"));

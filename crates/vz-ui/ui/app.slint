@@ -40,9 +40,9 @@ component AddDialog inherits Rectangle {
         VerticalLayout {
             padding: 20px;
             spacing: 12px;
-            Text { text: "Adicionar links"; color: Theme.text; font-size: 16px; font-weight: 600; }
+            Text { text: @tr("Adicionar links"); color: Theme.text; font-size: 16px; font-weight: 600; }
             Text {
-                text: "Um por linha. Partes de um mesmo arquivo (.part1.rar, .001…) viram um pacote só.";
+                text: @tr("Um por linha. Partes de um mesmo arquivo (.part1.rar, .001…) viram um pacote só.");
                 color: Theme.muted;
                 font-size: Theme.fs-small;
                 wrap: word-wrap;
@@ -57,41 +57,41 @@ component AddDialog inherits Rectangle {
                 spacing: 8px;
                 LineEdit {
                     horizontal-stretch: 2;
-                    placeholder-text: "Nome do pacote (opcional: agrupa tudo junto)";
+                    placeholder-text: @tr("Nome do pacote (opcional: agrupa tudo junto)");
                     text <=> root.package;
                 }
                 LineEdit {
                     horizontal-stretch: 1;
-                    placeholder-text: "Senha (opcional)";
+                    placeholder-text: @tr("Senha (opcional)");
                     input-type:InputType.password;
                     text <=> root.password;
                 }
             }
             HorizontalLayout {
                 spacing:12px;
-                ComboBox {model:["Extração padrão","Extrair ao concluir","Não extrair"];current-index <=> root.extract-mode;}
-                ToolButton { y: (parent.height - self.height) / 2; outline: true; text: "Importar…"; clicked => { root.import-links(); } }
-                Check {text:"Vídeo"; checked <=> root.custom-video;}
-                Check { text: "Iniciar já"; checked <=> root.start-now; }
+                ComboBox {model:[@tr("Extração padrão"),@tr("Extrair ao concluir"),@tr("Não extrair")];current-index <=> root.extract-mode;}
+                ToolButton { y: (parent.height - self.height) / 2; outline: true; text: @tr("Importar…"); clicked => { root.import-links(); } }
+                Check {text:@tr("Vídeo"); checked <=> root.custom-video;}
+                Check { text: @tr("Iniciar já"); checked <=> root.start-now; }
             }
             if root.custom-video: VerticalLayout {
                 spacing:6px;
                 HorizontalLayout {
                     spacing:8px;
-                    Text {text:"Altura máxima";color:Theme.text;vertical-alignment:center;}
+                    Text {text:@tr("Altura máxima");color:Theme.text;vertical-alignment:center;}
                     SpinBox {minimum:144; maximum:4320; value <=> root.video.video-height;}
                     ComboBox {model:["MP4","MKV","WebM"];current-index <=> root.video.video-container;}
-                    ComboBox {model:["Automático","H.264","H.265","VP9","AV1"];current-index <=> root.video.video-codec;}
+                    ComboBox {model:[@tr("Automático"),"H.264","H.265","VP9","AV1"];current-index <=> root.video.video-codec;}
                 }
                 HorizontalLayout {
                     spacing:8px;
-                    LineEdit {placeholder-text:"Idioma do áudio";text <=> root.video.video-audio;}
-                    LineEdit {placeholder-text:"Idioma da legenda";text <=> root.video.video-subtitles;}
-                    Check {text:"SRT separado";checked <=> root.video.video-srt;}
+                    LineEdit {placeholder-text:@tr("Idioma do áudio");text <=> root.video.video-audio;}
+                    LineEdit {placeholder-text:@tr("Idioma da legenda");text <=> root.video.video-subtitles;}
+                    Check {text:@tr("SRT separado");checked <=> root.video.video-srt;}
                 }
                 HorizontalLayout {
                     spacing: 8px;
-                    ToolButton { outline: true; text: root.probing ? "Consultando…" : "Listar faixas"; enabled: !root.probing; clicked => { root.probe(); } }
+                    ToolButton { outline: true; text: root.probing ? @tr("Consultando…") : @tr("Listar faixas"); enabled: !root.probing; clicked => { root.probe(); } }
                     ComboBox {
                         horizontal-stretch: 1;
                         enabled: root.tracks.length > 1;
@@ -103,14 +103,14 @@ component AddDialog inherits Rectangle {
             HorizontalLayout {
                 spacing: 8px;
                 Text {
-                    text: root.count == 0 ? "Nenhum link reconhecido" : root.count == 1 ? "1 link" : root.count + " links";
+                    text: root.count == 0 ? @tr("Nenhum link reconhecido") : root.count == 1 ? @tr("1 link") : @tr("{} links", root.count);
                     color: root.count == 0 ? Theme.faint : Theme.muted;
                     font-size: Theme.fs-small;
                     vertical-alignment: center;
                 }
                 Rectangle { horizontal-stretch: 1; }
-                ToolButton { text: "Cancelar"; clicked => { root.cancel(); } }
-                ToolButton { text: "Adicionar"; primary: true; enabled: root.count > 0; clicked => { root.confirm(); } }
+                ToolButton { text: @tr("Cancelar"); clicked => { root.cancel(); } }
+                ToolButton { text: @tr("Adicionar"); primary: true; enabled: root.count > 0; clicked => { root.confirm(); } }
             }
         }
     }
@@ -139,22 +139,22 @@ component SpaceDialog inherits Rectangle {
         box := VerticalLayout {
             padding: 20px;
             spacing: 12px;
-            Text { text: "Sem espaço em disco"; color: Theme.text; font-size: 16px; font-weight: 600; }
+            Text { text: @tr("Sem espaço em disco"); color: Theme.text; font-size: 16px; font-weight: 600; }
             Text { text: root.text; color: Theme.text; font-size: Theme.fs; wrap: word-wrap; }
             Text {
-                text: "Libere espaço e tente de novo, escolha outra pasta (downloads parciais vão junto) ou baixe mesmo assim: se o disco encher, o download para com erro.";
+                text: @tr("Libere espaço e tente de novo, escolha outra pasta (downloads parciais vão junto) ou baixe mesmo assim: se o disco encher, o download para com erro.");
                 color: Theme.muted;
                 font-size: Theme.fs-small;
                 wrap: word-wrap;
             }
             HorizontalLayout {
                 spacing: 8px;
-                ToolButton { text: "Fechar"; clicked => { root.close(); } }
+                ToolButton { text: @tr("Fechar"); clicked => { root.close(); } }
                 Rectangle { horizontal-stretch: 1; }
-                ToolButton { text: "Abrir pasta"; clicked => { root.open-folder(); } }
-                ToolButton { text: "Tentar de novo"; clicked => { root.retry(); } }
-                ToolButton { text: "Trocar pasta…"; clicked => { root.change-folder(); } }
-                ToolButton { text: "Baixar mesmo assim"; primary: true; clicked => { root.force(); } }
+                ToolButton { text: @tr("Abrir pasta"); clicked => { root.open-folder(); } }
+                ToolButton { text: @tr("Tentar de novo"); clicked => { root.retry(); } }
+                ToolButton { text: @tr("Trocar pasta…"); clicked => { root.change-folder(); } }
+                ToolButton { text: @tr("Baixar mesmo assim"); primary: true; clicked => { root.force(); } }
             }
         }
     }
@@ -186,13 +186,13 @@ component PasswordDialog inherits Rectangle {
             Text { text: root.title; color: Theme.text; font-size: 16px; font-weight: 600; wrap: word-wrap; }
             Text { text: root.text; color: Theme.text; font-size: Theme.fs; wrap: word-wrap; }
             Text {
-                text: "A senha vale para o pacote inteiro (todas as partes) e fica guardada para a extração. Senhas de fórum costumam estar no post, perto do link.";
+                text: @tr("A senha vale para o pacote inteiro (todas as partes) e fica guardada para a extração. Senhas de fórum costumam estar no post, perto do link.");
                 color: Theme.muted;
                 font-size: Theme.fs-small;
                 wrap: word-wrap;
             }
             field := LineEdit {
-                placeholder-text: "Senha";
+                placeholder-text: @tr("Senha");
                 input-type: InputType.password;
                 text <=> root.password;
                 accepted => { if root.password != "" { root.save(); } }
@@ -200,8 +200,8 @@ component PasswordDialog inherits Rectangle {
             HorizontalLayout {
                 spacing: 8px;
                 Rectangle { horizontal-stretch: 1; }
-                ToolButton { text: "Depois"; clicked => { root.close(); } }
-                ToolButton { text: "Salvar senha"; primary: true; enabled: root.password != ""; clicked => { root.save(); } }
+                ToolButton { text: @tr("Depois"); clicked => { root.close(); } }
+                ToolButton { text: @tr("Salvar senha"); primary: true; enabled: root.password != ""; clicked => { root.save(); } }
             }
         }
     }
@@ -315,7 +315,7 @@ export component AppWindow inherits Window {
     in-out property <bool> probing;
     callback probe();
     changed add-text => {
-        root.tracks = ["Automático"];
+        root.tracks = [@tr("Automático")];
         if root.add-video.video-audio.starts-with("@") { root.add-video.video-audio = ""; }
     }
     in property <int> add-count;
@@ -412,12 +412,12 @@ export component AppWindow inherits Window {
                         }
                         Text { text: "Riverhaul"; color: Theme.text; font-size: 15px; font-weight: 700; }
                     }
-                    NavItem { text: "Downloads"; badge: root.nav-badge; active: root.page == 0; clicked => { root.page = 0; root.page-changed(); keys.focus(); } }
-                    NavItem { text: "Coletor"; badge: root.collector-badge; active: root.page == 2; clicked => { root.page = 2; root.page-changed(); keys.focus(); } }
-                    NavItem { text: "Contas"; badge: root.captchas>0 ? root.captchas+"" : ""; active: root.page == 4; clicked => { root.page = 4; root.page-changed(); } }
-                    NavItem { text: "Plugins"; active: root.page == 5; clicked => { root.page = 5; root.page-changed(); } }
-                    NavItem { text: "Estatísticas"; active: root.page == 3; clicked => { root.page = 3; root.page-changed(); } }
-                    NavItem { text: "Configurações"; active: root.page == 1; clicked => { root.page = 1; root.page-changed(); } }
+                    NavItem { text: @tr("Downloads"); badge: root.nav-badge; active: root.page == 0; clicked => { root.page = 0; root.page-changed(); keys.focus(); } }
+                    NavItem { text: @tr("Coletor"); badge: root.collector-badge; active: root.page == 2; clicked => { root.page = 2; root.page-changed(); keys.focus(); } }
+                    NavItem { text: @tr("Contas"); badge: root.captchas>0 ? root.captchas+"" : ""; active: root.page == 4; clicked => { root.page = 4; root.page-changed(); } }
+                    NavItem { text: @tr("Plugins"); active: root.page == 5; clicked => { root.page = 5; root.page-changed(); } }
+                    NavItem { text: @tr("Estatísticas"); active: root.page == 3; clicked => { root.page = 3; root.page-changed(); } }
+                    NavItem { text: @tr("Configurações"); active: root.page == 1; clicked => { root.page = 1; root.page-changed(); } }
                     Rectangle { vertical-stretch: 1; }
                     HorizontalLayout {
                         padding-left: 12px;
@@ -473,12 +473,12 @@ export component AppWindow inherits Window {
                     check(d) => { root.check-accounts(d); }
                     if root.mobile-enabled: VerticalLayout {
                         spacing: 8px;
-                        Text { text: "Celular"; color: Theme.text; font-size: Theme.fs-section; font-weight: 600; }
-                        Text { text: "O QR vale uma vez e expira em 2 minutos. Não compartilhe capturas dele."; color: Theme.muted; font-size: Theme.fs-small; wrap: word-wrap; }
+                        Text { text: @tr("Celular"); color: Theme.text; font-size: Theme.fs-section; font-weight: 600; }
+                        Text { text: @tr("O QR vale uma vez e expira em 2 minutos. Não compartilhe capturas dele."); color: Theme.muted; font-size: Theme.fs-small; wrap: word-wrap; }
                         HorizontalLayout {
                             spacing: 16px;
                             alignment: start;
-                            ToolButton { outline: true; text: "Parear celular"; clicked => { root.pair-mobile(); } }
+                            ToolButton { outline: true; text: @tr("Parear celular"); clicked => { root.pair-mobile(); } }
                             Image { width: 180px; height: 180px; source: root.pairing-code; image-rendering: pixelated; }
                         }
                     }
@@ -518,12 +518,12 @@ export component AppWindow inherits Window {
                         padding-left: 16px;
                         padding-right: 16px;
                         spacing: 22px;
-                        Stat { label: "Velocidade"; value: root.total-speed; value-color: Theme.accent; }
-                        Stat { label: "Baixando"; value: root.active-text; }
-                        Stat { label: "Na fila"; value: root.queued-text; }
-                        Stat { label: "Termina"; value: root.finish-text; }
+                        Stat { label: @tr("Velocidade"); value: root.total-speed; value-color: Theme.accent; }
+                        Stat { label: @tr("Baixando"); value: root.active-text; }
+                        Stat { label: @tr("Na fila"); value: root.queued-text; }
+                        Stat { label: @tr("Termina"); value: root.finish-text; }
                         Rectangle { horizontal-stretch: 1; }
-                        Stat { label: "Livre no destino"; value: root.free-text; }
+                        Stat { label: @tr("Livre no destino"); value: root.free-text; }
                     }
                 }
             }

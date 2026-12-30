@@ -68,11 +68,17 @@ fn run(engine: &Engine, task: Task) -> Result<Option<&'static str>, Box<dyn std:
     let (url, title) = match &task {
         Task::Login(host, _) => (
             format!("https://{host}/"),
-            format!("Riverhaul • {host} • Entre na conta e feche esta janela para confirmar"),
+            trf(
+                "{} • Entre na conta e feche esta janela para confirmar",
+                &[&format!("Riverhaul • {host}")],
+            ),
         ),
         Task::Captcha(_, url) => (
             url.replacen("http://", "https://", 1),
-            "Riverhaul • Resolva o captcha e clique no download".to_string(),
+            format!(
+                "Riverhaul • {}",
+                tr("Resolva o captcha e clique no download")
+            ),
         ),
     };
     if url::Url::parse(&url)?.scheme() != "https" {
@@ -129,15 +135,16 @@ fn run(engine: &Engine, task: Task) -> Result<Option<&'static str>, Box<dyn std:
                     .host_str()
                     .unwrap_or_default()
                     .to_string();
-                if confirm(format!("Continuar o download de {host} no Riverhaul?")) {
+                if confirm(trf("Continuar o download de {} no Riverhaul?", &[&host])) {
                     engine.resume_captcha(id, &url)?;
                     return Ok(Some("Download retomado"));
                 }
             }
         }
         Task::Login(host, premium) => {
-            if confirm(format!(
-                "Salvar a sessão desta janela de {host} no cofre para os próximos downloads?"
+            if confirm(trf(
+                "Salvar a sessão desta janela de {} no cofre para os próximos downloads?",
+                &[&host],
             )) {
                 let mut header = zeroize::Zeroizing::new(String::new());
                 for c in view.cookies_for_url(&url)? {

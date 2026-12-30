@@ -15,6 +15,12 @@ fn desktop_pages() {
     let window = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
     slint::platform::set_platform(Box::new(TestPlatform(window.clone()))).unwrap();
     let ui = AppWindow::new().unwrap();
+    // As duas línguas estão no programa. RIVERHAUL_LANG=en desenha em inglês.
+    slint::select_bundled_translation("en").unwrap();
+    if std::env::var_os("RIVERHAUL_LANG").is_some() {
+        lang::init();
+    }
+    select_language();
     ui.on_matches_settings(|q, s| s.to_lowercase().contains(&q.to_lowercase()));
     ui.set_settings(view::settings_from(&Default::default()));
     ui.set_add_video(ui.get_settings());

@@ -92,23 +92,24 @@ export component AccountsPage inherits Rectangle {
             alignment: start;
             max-width: 820px;
 
-            PageTitle { text: "Contas"; }
+            PageTitle { text: @tr("Contas"); }
 
             if root.captchas > 0: Callout {
                 Text {
-                    text: (root.captchas == 1 ? "1 link espera captcha" : root.captchas + " links esperam captcha")
-                        + " em " + root.captcha-host + ". Resolva no site e cole aqui o link HTTPS do arquivo, ou tente de novo.";
+                    text: root.captchas == 1
+                        ? @tr("1 link espera captcha em {}. Resolva no site e cole aqui o link HTTPS do arquivo, ou tente de novo.", root.captcha-host)
+                        : @tr("{} links esperam captcha em {}. Resolva no site e cole aqui o link HTTPS do arquivo, ou tente de novo.", root.captchas, root.captcha-host);
                     color: Theme.text;
                     font-size: Theme.fs;
                     wrap: word-wrap;
                 }
                 HorizontalLayout {
                     spacing: 8px;
-                    ToolButton { outline: true; text: "Abrir " + root.captcha-host; clicked => { root.captcha-open(); } }
+                    ToolButton { outline: true; text: @tr("Abrir {}", root.captcha-host); clicked => { root.captcha-open(); } }
                     direct := LineEdit { placeholder-text: "https://…"; }
                     ToolButton {
                         outline: true;
-                        text: direct.text == "" ? "Tentar de novo" : "Continuar";
+                        text: direct.text == "" ? @tr("Tentar de novo") : @tr("Continuar");
                         clicked => { root.captcha-continue(direct.text); direct.text = ""; }
                     }
                 }
@@ -119,9 +120,9 @@ export component AccountsPage inherits Rectangle {
                 spacing: 6px;
                 HorizontalLayout {
                     spacing: 10px;
-                    SectionTitle { text: "Cofre"; vertical-alignment: center; }
+                    SectionTitle { text: @tr("Cofre"); vertical-alignment: center; }
                     Text {
-                        text: root.unlocked ? "aberto nesta sessão" : "fechado";
+                        text: root.unlocked ? @tr("aberto nesta sessão") : @tr("fechado");
                         color: root.unlocked ? Theme.ok : Theme.muted;
                         font-size: Theme.fs-small;
                         vertical-alignment: center;
@@ -130,16 +131,16 @@ export component AccountsPage inherits Rectangle {
                 }
                 if !root.unlocked: VerticalLayout {
                     spacing: 8px;
-                    Hint { text: "Contas, cookies e senhas de extração ficam cifrados em vault.bin. No Windows, deixe a senha em branco para usar o seu perfil de usuário; com senha mestra, não há como recuperá-la."; }
+                    Hint { text: @tr("Contas, cookies e senhas de extração ficam cifrados em vault.bin. No Windows, deixe a senha em branco para usar o seu perfil de usuário; com senha mestra, não há como recuperá-la."); }
                     HorizontalLayout {
                         spacing: 8px;
                         master := LineEdit {
                             max-width: 320px;
-                            placeholder-text: "Senha mestra (opcional)";
+                            placeholder-text: @tr("Senha mestra (opcional)");
                             input-type: InputType.password;
                             accepted => { root.unlock(master.text); master.text = ""; }
                         }
-                        ToolButton { y: (parent.height - self.height) / 2; primary: true; text: "Abrir cofre"; clicked => { root.unlock(master.text); master.text = ""; } }
+                        ToolButton { y: (parent.height - self.height) / 2; primary: true; text: @tr("Abrir cofre"); clicked => { root.unlock(master.text); master.text = ""; } }
                         Rectangle { horizontal-stretch: 1; }
                     }
                 }
@@ -149,26 +150,26 @@ export component AccountsPage inherits Rectangle {
             VerticalLayout {
                 spacing: 0px;
                 HorizontalLayout {
-                    SectionTitle { text: "Contas salvas"; vertical-alignment: center; }
+                    SectionTitle { text: @tr("Contas salvas"); vertical-alignment: center; }
                     Rectangle { horizontal-stretch: 1; }
-                    ToolButton { text: "Conferir nos sites"; enabled: root.unlocked && root.accounts.length > 0; clicked => { root.check(""); } }
+                    ToolButton { text: @tr("Conferir nos sites"); enabled: root.unlocked && root.accounts.length > 0; clicked => { root.check(""); } }
                 }
-                Hint { text: "Premium, validade e tráfego vêm do próprio site quando o plugin sabe consultar; senão, valem os dados digitados."; }
+                Hint { text: @tr("Premium, validade e tráfego vêm do próprio site quando o plugin sabe consultar; senão, valem os dados digitados."); }
                 Rectangle { height: 8px; }
                 HorizontalLayout {
                     height: 26px;
                     spacing: 16px;
-                    Th { text: "Domínio"; horizontal-stretch: 1; }
-                    Th { text: "Tipo"; width: 90px; }
-                    Th { text: "Validade"; width: 130px; }
-                    Th { text: "Situação"; width: 200px; }
-                    Th { text: "Conferida"; width: 80px; }
+                    Th { text: @tr("Domínio"); horizontal-stretch: 1; }
+                    Th { text: @tr("Tipo"); width: 90px; }
+                    Th { text: @tr("Validade"); width: 130px; }
+                    Th { text: @tr("Situação"); width: 200px; }
+                    Th { text: @tr("Conferida"); width: 80px; }
                 }
                 HeaderLine { }
                 if root.accounts.length == 0: Hint {
                     height: 40px;
                     vertical-alignment: center;
-                    text: root.unlocked ? "Nenhuma conta. Entre pelo site ou cole os cookies abaixo." : "Abra o cofre para ver as contas.";
+                    text: root.unlocked ? @tr("Nenhuma conta. Entre pelo site ou cole os cookies abaixo.") : @tr("Abra o cofre para ver as contas.");
                 }
                 for a in root.accounts: Rectangle {
                     height: a.note == "" ? 34px : 48px;
@@ -198,26 +199,26 @@ export component AccountsPage inherits Rectangle {
             // Formulário
             VerticalLayout {
                 spacing: 8px;
-                SectionTitle { text: "Adicionar ou trocar conta"; }
+                SectionTitle { text: @tr("Adicionar ou trocar conta"); }
                 Hint { text: root.web-login
-                    ? "Entrar abre o site numa janela própria; faça o login e feche. Também dá para colar os cookies da sessão (nome=valor; outro=valor)."
-                    : "Cole os cookies da sessão no formato nome=valor; outro=valor."; }
+                    ? @tr("Entrar abre o site numa janela própria; faça o login e feche. Também dá para colar os cookies da sessão (nome=valor; outro=valor).")
+                    : @tr("Cole os cookies da sessão no formato nome=valor; outro=valor."); }
                 HorizontalLayout {
                     spacing: 8px;
-                    domain := LineEdit { horizontal-stretch: 2; placeholder-text: "Domínio, como youtube.com"; enabled: root.unlocked; }
-                    validity := LineEdit { horizontal-stretch: 1; placeholder-text: "Validade AAAA-MM-DD"; enabled: root.unlocked; }
+                    domain := LineEdit { horizontal-stretch: 2; placeholder-text: @tr("Domínio, como youtube.com"); enabled: root.unlocked; }
+                    validity := LineEdit { horizontal-stretch: 1; placeholder-text: @tr("Validade AAAA-MM-DD"); enabled: root.unlocked; }
                 }
-                secret := LineEdit { placeholder-text: "Cookies da sessão"; input-type: InputType.password; enabled: root.unlocked; }
+                secret := LineEdit { placeholder-text: @tr("Cookies da sessão"); input-type: InputType.password; enabled: root.unlocked; }
                 HorizontalLayout {
                     spacing: 8px;
-                    premium := Check { text: "Conta premium"; enabled: root.unlocked; }
+                    premium := Check { text: @tr("Conta premium"); enabled: root.unlocked; }
                     Rectangle { horizontal-stretch: 1; }
-                    ToolButton { danger: true; text: "Remover conta"; enabled: root.unlocked && domain.text != ""; clicked => { root.save-account(domain.text, "", false, ""); } }
-                    ToolButton { outline: true; text: "Importar cookies.txt…"; enabled: root.unlocked && domain.text != ""; clicked => { root.import-cookies(domain.text, premium.checked); } }
-                    if root.web-login: ToolButton { outline: true; text: "Entrar pelo site…"; enabled: root.unlocked && domain.text != ""; clicked => { root.login(domain.text, premium.checked); } }
+                    ToolButton { danger: true; text: @tr("Remover conta"); enabled: root.unlocked && domain.text != ""; clicked => { root.save-account(domain.text, "", false, ""); } }
+                    ToolButton { outline: true; text: @tr("Importar cookies.txt…"); enabled: root.unlocked && domain.text != ""; clicked => { root.import-cookies(domain.text, premium.checked); } }
+                    if root.web-login: ToolButton { outline: true; text: @tr("Entrar pelo site…"); enabled: root.unlocked && domain.text != ""; clicked => { root.login(domain.text, premium.checked); } }
                     ToolButton {
                         outline: true;
-                        text: "Salvar cookies";
+                        text: @tr("Salvar cookies");
                         enabled: root.unlocked && domain.text != "" && secret.text != "";
                         clicked => { root.save-account(domain.text, secret.text, premium.checked, validity.text); secret.text = ""; }
                     }
@@ -229,20 +230,20 @@ export component AccountsPage inherits Rectangle {
                 spacing: 8px;
                 HorizontalLayout {
                     spacing: 10px;
-                    SectionTitle { text: "Senhas de extração"; vertical-alignment: center; }
+                    SectionTitle { text: @tr("Senhas de extração"); vertical-alignment: center; }
                     Text {
-                        text: root.extract-passwords == 0 ? "nenhuma" : root.extract-passwords == 1 ? "1 guardada" : root.extract-passwords + " guardadas";
+                        text: root.extract-passwords == 0 ? @tr("nenhuma") : root.extract-passwords == 1 ? @tr("1 guardada") : @tr("{} guardadas", root.extract-passwords);
                         color: Theme.muted;
                         font-size: Theme.fs-small;
                         vertical-alignment: center;
                     }
                     Rectangle { horizontal-stretch: 1; }
                 }
-                Hint { text: "Testadas em ordem quando um compactado pede senha e o pacote não tem a dele."; }
+                Hint { text: @tr("Testadas em ordem quando um compactado pede senha e o pacote não tem a dele."); }
                 HorizontalLayout {
                     spacing: 8px;
-                    pw := LineEdit { max-width: 320px; placeholder-text: "Senha"; input-type: InputType.password; enabled: root.unlocked; }
-                    ToolButton { y: (parent.height - self.height) / 2; outline: true; text: "Guardar"; enabled: root.unlocked && pw.text != ""; clicked => { root.save-account("", pw.text, false, ""); pw.text = ""; } }
+                    pw := LineEdit { max-width: 320px; placeholder-text: @tr("Senha"); input-type: InputType.password; enabled: root.unlocked; }
+                    ToolButton { y: (parent.height - self.height) / 2; outline: true; text: @tr("Guardar"); enabled: root.unlocked && pw.text != ""; clicked => { root.save-account("", pw.text, false, ""); pw.text = ""; } }
                     Rectangle { horizontal-stretch: 1; }
                 }
             }
@@ -268,27 +269,27 @@ export component StatsPage inherits Rectangle {
         padding-top: 20px;
         spacing: 16px;
 
-        PageTitle { text: "Estatísticas"; }
+        PageTitle { text: @tr("Estatísticas"); }
 
         HorizontalLayout {
             spacing: 40px;
             alignment: start;
-            Figure { value: root.totals.today; label: "hoje"; }
-            Figure { value: root.totals.week; label: "últimos 7 dias"; }
-            Figure { value: root.totals.month; label: "este mês"; }
-            Figure { value: root.totals.dupes; label: "poupados com duplicados"; }
-            Figure { value: root.totals.saved-time; label: "ganhos com várias conexões"; }
+            Figure { value: root.totals.today; label: @tr("hoje"); }
+            Figure { value: root.totals.week; label: @tr("últimos 7 dias"); }
+            Figure { value: root.totals.month; label: @tr("este mês"); }
+            Figure { value: root.totals.dupes; label: @tr("poupados com duplicados"); }
+            Figure { value: root.totals.saved-time; label: @tr("ganhos com várias conexões"); }
         }
 
         HorizontalLayout {
             spacing: 8px;
             query := LineEdit {
                 max-width: 360px;
-                placeholder-text: "Buscar na fila e no histórico";
+                placeholder-text: @tr("Buscar na fila e no histórico");
                 edited(t) => { root.filter = -1; root.run(t); }
             }
-            Chip { y: (parent.height - self.height) / 2; text: "Falhou"; active: root.filter == 0; clicked => { root.filter = root.filter == 0 ? -1 : 0; query.text = root.filter == 0 ? "falhou" : ""; root.run(query.text); } }
-            Chip { y: (parent.height - self.height) / 2; text: "Hoje"; active: root.filter == 1; clicked => { root.filter = root.filter == 1 ? -1 : 1; query.text = root.filter == 1 ? "hoje" : ""; root.run(query.text); } }
+            Chip { y: (parent.height - self.height) / 2; text: @tr("Falhou"); active: root.filter == 0; clicked => { root.filter = root.filter == 0 ? -1 : 0; query.text = root.filter == 0 ? @tr("falhou") : ""; root.run(query.text); } }
+            Chip { y: (parent.height - self.height) / 2; text: @tr("Hoje"); active: root.filter == 1; clicked => { root.filter = root.filter == 1 ? -1 : 1; query.text = root.filter == 1 ? @tr("hoje") : ""; root.run(query.text); } }
             Chip { y: (parent.height - self.height) / 2; text: "> 1 GB"; active: root.filter == 2; clicked => { root.filter = root.filter == 2 ? -1 : 2; query.text = root.filter == 2 ? "> 1 GB" : ""; root.run(query.text); } }
             Rectangle { horizontal-stretch: 1; }
         }
@@ -300,15 +301,15 @@ export component StatsPage inherits Rectangle {
             HorizontalLayout {
                 height: 26px;
                 spacing: 16px;
-                Th { text: "Host"; horizontal-stretch: 1; }
-                Th { text: "Concluídos"; width: 80px; horizontal-alignment: right; }
-                Th { text: "Falhas"; width: 60px; horizontal-alignment: right; }
-                Th { text: "Sucesso"; width: 130px; }
-                Th { text: "Baixado"; width: 90px; horizontal-alignment: right; }
-                Th { text: "Média"; width: 90px; horizontal-alignment: right; }
+                Th { text: @tr("Host"); horizontal-stretch: 1; }
+                Th { text: @tr("Concluídos"); width: 80px; horizontal-alignment: right; }
+                Th { text: @tr("Falhas"); width: 60px; horizontal-alignment: right; }
+                Th { text: @tr("Sucesso"); width: 130px; }
+                Th { text: @tr("Baixado"); width: 90px; horizontal-alignment: right; }
+                Th { text: @tr("Média"); width: 90px; horizontal-alignment: right; }
             }
             HeaderLine { }
-            if root.hosts.length == 0: Hint { height: 40px; vertical-alignment: center; text: root.message != "" ? root.message : "Ainda não há downloads concluídos."; }
+            if root.hosts.length == 0: Hint { height: 40px; vertical-alignment: center; text: root.message != "" ? root.message : @tr("Ainda não há downloads concluídos."); }
             if root.hosts.length > 0: ListView {
                 vertical-stretch: 1;
                 for h in root.hosts: Rectangle {
@@ -341,13 +342,13 @@ export component StatsPage inherits Rectangle {
             HorizontalLayout {
                 height: 26px;
                 spacing: 16px;
-                Th { text: "Nome"; horizontal-stretch: 1; }
-                Th { text: "Host"; width: 160px; }
-                Th { text: "Estado"; width: 110px; }
-                Th { text: "Onde"; width: 70px; }
+                Th { text: @tr("Nome"); horizontal-stretch: 1; }
+                Th { text: @tr("Host"); width: 160px; }
+                Th { text: @tr("Estado"); width: 110px; }
+                Th { text: @tr("Onde"); width: 70px; }
             }
             HeaderLine { }
-            if root.results.length == 0: Hint { height: 40px; vertical-alignment: center; text: root.message != "" ? root.message : "Nada encontrado para \"" + query.text + "\"."; }
+            if root.results.length == 0: Hint { height: 40px; vertical-alignment: center; text: root.message != "" ? root.message : @tr("Nada encontrado para \"{}\".", query.text); }
             if root.results.length > 0: ListView {
                 vertical-stretch: 1;
                 for r in root.results: Rectangle {

@@ -260,8 +260,9 @@ fn unpack(
         .parent()
         .ok_or_else(|| io::Error::other("arquivo sem diretório"))?;
     let dest = dir.join(format!(
-        "{} - extraído",
-        path.file_stem().unwrap_or_default().to_string_lossy()
+        "{} - {}",
+        path.file_stem().unwrap_or_default().to_string_lossy(),
+        vz_core::lang::tr("extraído")
     ));
     if dest.try_exists()? {
         return Err(io::Error::new(

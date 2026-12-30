@@ -113,199 +113,199 @@ export component SettingsPage inherits Rectangle {
             alignment: start;
 
             HorizontalLayout {
-                Text { text: root.plugins-only ? "Plugins" : "Configurações"; color: Theme.text; font-size: Theme.fs-title; font-weight: 600; vertical-alignment: center; }
+                Text { text: root.plugins-only ? @tr("Plugins") : @tr("Configurações"); color: Theme.text; font-size: Theme.fs-title; font-weight: 600; vertical-alignment: center; }
                 Rectangle { horizontal-stretch: 1; }
                 Text { text: root.saved-note; color: Theme.ok; font-size: Theme.fs-small; vertical-alignment: center; }
                 Rectangle { width: 12px; }
-                if !root.plugins-only: ToolButton { text: "Salvar"; primary: true; clicked => { root.save(root.s); } }
+                if !root.plugins-only: ToolButton { text: @tr("Salvar"); primary: true; clicked => { root.save(root.s); } }
             }
             Rectangle { height: 12px; }
-            filter := LineEdit {placeholder-text:root.plugins-only?"Pesquisar plugins e domínios":"Pesquisar configurações"; }
+            filter := LineEdit {placeholder-text:root.plugins-only?@tr("Pesquisar plugins e domínios"):@tr("Pesquisar configurações"); }
 
-            if !root.plugins-only && root.matches(filter.text,"downloads sites coletar autostart horário madrugada agenda faixa pasta destino subpasta modelo variáveis paralelo conexões velocidade coletar capturar links área transferência"): Section {
-                title: "Downloads";
+            if !root.plugins-only && root.matches(filter.text,@tr("downloads sites coletar autostart horário madrugada agenda faixa pasta destino subpasta modelo variáveis paralelo conexões velocidade coletar capturar links área transferência")): Section {
+                title: @tr("Downloads");
                 FormRow {
-                    label: "Pasta de destino";
-                    hint: "Cada pacote ganha uma subpasta aqui.";
+                    label: @tr("Pasta de destino");
+                    hint: @tr("Cada pacote ganha uma subpasta aqui.");
                     HorizontalLayout {
                         spacing: 6px;
                         width: 380px;
                         LineEdit { text <=> root.s.download-dir; }
-                        ToolButton { y: (parent.height - self.height) / 2; outline: true; text: "Escolher…"; clicked => { root.pick-folder(); } }
+                        ToolButton { y: (parent.height - self.height) / 2; outline: true; text: @tr("Escolher…"); clicked => { root.pick-folder(); } }
                     }
                 }
                 FormRow {
-                    label: "Subpasta de cada pacote";
-                    hint: "Variáveis: {pacote}, {host} e {data}. Use / para criar níveis, como {host}/{pacote}. Vale para os próximos pacotes.";
-                    LineEdit { width: 220px; placeholder-text: "{pacote}"; text <=> root.s.package-dir; }
+                    label: @tr("Subpasta de cada pacote");
+                    hint: @tr("Variáveis: {{pacote}}, {{host}} e {{data}}. Use / para criar níveis, como {{host}}/{{pacote}}. Vale para os próximos pacotes.");
+                    LineEdit { width: 220px; placeholder-text: @tr("{{pacote}}"); text <=> root.s.package-dir; }
                 }
                 FormRow {
-                    label: "Downloads ao mesmo tempo";
-                    hint: "Quantos arquivos baixam em paralelo. Limites de cada site continuam valendo.";
+                    label: @tr("Downloads ao mesmo tempo");
+                    hint: @tr("Quantos arquivos baixam em paralelo. Limites de cada site continuam valendo.");
                     HorizontalLayout {
                         spacing: 12px;
                         alignment: end;
                         SpinBox { width: 120px; minimum: 1; maximum: 999; enabled: !root.s.unlimited-parallel; value <=> root.s.max-parallel; }
-                        Text { text: "Sem limite"; color: Theme.text; font-size: Theme.fs; vertical-alignment: center; }
+                        Text { text: @tr("Sem limite"); color: Theme.text; font-size: Theme.fs; vertical-alignment: center; }
                         Toggle { y: (parent.height - self.height) / 2; checked <=> root.s.unlimited-parallel; }
                     }
                 }
                 FormRow {
-                    label: "Conexões por arquivo";
-                    hint: "Automático aumenta enquanto a velocidade melhora.";
-                    ComboBox { width: 160px; model: ["Automático", "1", "2", "4", "8", "16"]; current-index <=> root.s.connections; }
+                    label: @tr("Conexões por arquivo");
+                    hint: @tr("Automático aumenta enquanto a velocidade melhora.");
+                    ComboBox { width: 160px; model: [@tr("Automático"), "1", "2", "4", "8", "16"]; current-index <=> root.s.connections; }
                 }
                 FormRow {
-                    label: "Limite de velocidade (MB/s)";
-                    hint: "Deixe vazio para não limitar. Vale na hora.";
-                    LineEdit { width: 120px; placeholder-text: "sem limite"; text <=> root.s.speed-limit; input-type: decimal; }
+                    label: @tr("Limite de velocidade (MB/s)");
+                    hint: @tr("Deixe vazio para não limitar. Vale na hora.");
+                    LineEdit { width: 120px; placeholder-text: @tr("sem limite"); text <=> root.s.speed-limit; input-type: decimal; }
                 }
                 FormRow {
-                    label: "Outro limite numa faixa de horário";
-                    hint: "Por exemplo, sem limite das 0h às 7h. A faixa pode passar da meia-noite.";
+                    label: @tr("Outro limite numa faixa de horário");
+                    hint: @tr("Por exemplo, sem limite das 0h às 7h. A faixa pode passar da meia-noite.");
                     Toggle { y: (parent.height - self.height) / 2; checked <=> root.s.schedule-on; }
                 }
                 if root.s.schedule-on: FormRow {
-                    label: "Faixa e limite";
-                    hint: "Hora local, do início (inclusive) ao fim. Limite vazio: sem limite nesse horário.";
+                    label: @tr("Faixa e limite");
+                    hint: @tr("Hora local, do início (inclusive) ao fim. Limite vazio: sem limite nesse horário.");
                     HorizontalLayout {
                         spacing: 6px;
-                        Text { text: "das"; color: Theme.muted; font-size: Theme.fs-small; vertical-alignment: center; }
+                        Text { text: @tr("das"); color: Theme.muted; font-size: Theme.fs-small; vertical-alignment: center; }
                         SpinBox { width: 68px; minimum: 0; maximum: 23; value <=> root.s.schedule-from; }
-                        Text { text: "h às"; color: Theme.muted; font-size: Theme.fs-small; vertical-alignment: center; }
+                        Text { text: @tr("h às"); color: Theme.muted; font-size: Theme.fs-small; vertical-alignment: center; }
                         SpinBox { width: 68px; minimum: 0; maximum: 23; value <=> root.s.schedule-to; }
                         Text { text: "h"; color: Theme.muted; font-size: Theme.fs-small; vertical-alignment: center; }
-                        LineEdit { width: 90px; placeholder-text: "sem limite"; text <=> root.s.schedule-limit; input-type: decimal; }
+                        LineEdit { width: 90px; placeholder-text: @tr("sem limite"); text <=> root.s.schedule-limit; input-type: decimal; }
                         Text { text: "MB/s"; color: Theme.muted; font-size: Theme.fs-small; vertical-alignment: center; }
                     }
                 }
                 FormRow {
-                    label: "Começar assim que coletar";
-                    hint: "Links adicionados entram direto na fila.";
+                    label: @tr("Começar assim que coletar");
+                    hint: @tr("Links adicionados entram direto na fila.");
                     Toggle { y: (parent.height - self.height) / 2; checked <=> root.s.autostart; }
                 }
                 if !root.s.autostart: FormRow {
-                    label: "Só destes sites, começar assim que coletar";
-                    hint: "Separados por vírgula; vale para os subdomínios. Os outros esperam no Coletor.";
-                    LineEdit { width: 300px; placeholder-text: "nenhum"; text <=> root.s.autostart-hosts; }
+                    label: @tr("Só destes sites, começar assim que coletar");
+                    hint: @tr("Separados por vírgula; vale para os subdomínios. Os outros esperam no Coletor.");
+                    LineEdit { width: 300px; placeholder-text: @tr("nenhum"); text <=> root.s.autostart-hosts; }
                 }
                 FormRow {
-                    label: "Capturar links copiados";
-                    hint: "Como no JDownloader: links de arquivos copiados vão sozinhos para o Coletor.";
+                    label: @tr("Capturar links copiados");
+                    hint: @tr("Como no JDownloader: links de arquivos copiados vão sozinhos para o Coletor.");
                     Toggle { y: (parent.height - self.height) / 2; checked <=> root.s.watch-clipboard; }
                 }
             }
 
-            if !root.plugins-only && root.matches(filter.text,"depois do download hash defender duplicados idêntico extração extrair compactado cpu memória disco vídeo codec idioma legendas api click load"): Section {
-                title: "Depois do download";
+            if !root.plugins-only && root.matches(filter.text,@tr("depois do download hash defender duplicados idêntico extração extrair compactado cpu memória disco vídeo codec idioma legendas api click load")): Section {
+                title: @tr("Depois do download");
                 FormRow {
-                    label: "Conferir hash";
-                    hint: "Quando o site ou o pacote informa MD5/SHA.";
+                    label: @tr("Conferir hash");
+                    hint: @tr("Quando o site ou o pacote informa MD5/SHA.");
                     Toggle { y: (parent.height - self.height) / 2; checked <=> root.s.verify-hash; }
                 }
                 FormRow {
-                    label: "Analisar com o Windows Defender";
-                    hint: "Arquivos com ameaça vão para a quarentena.";
+                    label: @tr("Analisar com o Windows Defender");
+                    hint: @tr("Arquivos com ameaça vão para a quarentena.");
                     Toggle { y: (parent.height - self.height) / 2; checked <=> root.s.defender; }
                 }
                 FormRow {
-                    label: "Arquivo idêntico a um já baixado";
-                    hint: "Mesmo SHA-256. Hardlink: os dois nomes apontam para o mesmo arquivo e o espaço não é gasto duas vezes (só no mesmo disco).";
+                    label: @tr("Arquivo idêntico a um já baixado");
+                    hint: @tr("Mesmo SHA-256. Hardlink: os dois nomes apontam para o mesmo arquivo e o espaço não é gasto duas vezes (só no mesmo disco).");
                     ComboBox {
                         width: 180px;
-                        model: ["Manter os dois", "Apagar o novo", "Criar hardlink"];
+                        model: [@tr("Manter os dois"), @tr("Apagar o novo"), @tr("Criar hardlink")];
                         current-index <=> root.s.duplicates;
                     }
                 }
                 FormRow {
-                    label: "Extrair arquivos compactados";
-                    hint: "zip, 7z e rar, inclusive em partes.";
+                    label: @tr("Extrair arquivos compactados");
+                    hint: @tr("zip, 7z e rar, inclusive em partes.");
                     Toggle { y: (parent.height - self.height) / 2; checked <=> root.s.extract; }
                 }
                 FormRow {
-                    label:"Extrações simultâneas";
-                    hint:"Zero ajusta a quantidade conforme CPU, memória livre e ocupação do disco.";
+                    label:@tr("Extrações simultâneas");
+                    hint:@tr("Zero ajusta a quantidade conforme CPU, memória livre e ocupação do disco.");
                     SpinBox {minimum:0; maximum:16; value <=> root.s.workers;}
                 }
                 if root.s.workers == 0: FormRow {
-                    label: "Só começar outra extração se";
-                    hint: "CPU abaixo de, memória livre acima de e o disco mais ocupado abaixo de. Disco em 100% ignora o critério.";
+                    label: @tr("Só começar outra extração se");
+                    hint: @tr("CPU abaixo de, memória livre acima de e o disco mais ocupado abaixo de. Disco em 100% ignora o critério.");
                     HorizontalLayout {
                         spacing: 6px;
                         SpinBox { width: 76px; minimum: 10; maximum: 100; value <=> root.s.auto-cpu; }
-                        Text { text: "% CPU"; color: Theme.muted; font-size: Theme.fs-small; vertical-alignment: center; }
+                        Text { text: @tr("% CPU"); color: Theme.muted; font-size: Theme.fs-small; vertical-alignment: center; }
                         SpinBox { width: 68px; minimum: 0; maximum: 256; value <=> root.s.auto-ram-gb; }
-                        Text { text: "GB RAM"; color: Theme.muted; font-size: Theme.fs-small; vertical-alignment: center; }
+                        Text { text: @tr("GB RAM"); color: Theme.muted; font-size: Theme.fs-small; vertical-alignment: center; }
                         SpinBox { width: 76px; minimum: 10; maximum: 100; value <=> root.s.auto-disk; }
-                        Text { text: "% disco"; color: Theme.muted; font-size: Theme.fs-small; vertical-alignment: center; }
+                        Text { text: @tr("% disco"); color: Theme.muted; font-size: Theme.fs-small; vertical-alignment: center; }
                     }
                 }
                 FormRow {
-                    label:"Compactado após extrair";
-                    hint:"Aplica aos volumes do pacote após a extração bem-sucedida.";
-                    ComboBox {width:180px;model:["Manter","Mover para lixeira","Apagar"]; current-index <=> root.s.archive-action;}
+                    label:@tr("Compactado após extrair");
+                    hint:@tr("Aplica aos volumes do pacote após a extração bem-sucedida.");
+                    ComboBox {width:180px;model:[@tr("Manter"),@tr("Mover para lixeira"),@tr("Apagar")]; current-index <=> root.s.archive-action;}
                 }
                 FormRow {
-                    label: "Vídeo • altura máxima";
-                    hint: "Predefinição para yt-dlp e FFmpeg.";
+                    label: @tr("Vídeo • altura máxima");
+                    hint: @tr("Predefinição para yt-dlp e FFmpeg.");
                     SpinBox { minimum:144; maximum:4320; value <=> root.s.video-height; }
                 }
                 FormRow {
-                    label:"yt-dlp e FFmpeg";
-                    hint:"Baixa as versões para Windows x64 e confere o SHA-256. Requer 7-Zip.";
-                    ToolButton { outline: true;text:root.updating?"Atualizando…":"Instalar ou atualizar"; enabled:!root.updating; clicked=>{root.update-media();}}
+                    label:@tr("yt-dlp e FFmpeg");
+                    hint:@tr("Baixa as versões para Windows x64 e confere o SHA-256. Requer 7-Zip.");
+                    ToolButton { outline: true;text:root.updating?@tr("Atualizando…"):@tr("Instalar ou atualizar"); enabled:!root.updating; clicked=>{root.update-media();}}
                 }
                 FormRow {
-                    label: "Contêiner e codec";
+                    label: @tr("Contêiner e codec");
                     HorizontalLayout {
                         spacing:8px;
                         ComboBox { width:110px; model:["MP4","MKV","WebM"]; current-index <=> root.s.video-container; }
-                        ComboBox { width:140px; model:["Automático","H.264","H.265","VP9","AV1"]; current-index <=> root.s.video-codec; }
+                        ComboBox { width:140px; model:[@tr("Automático"),"H.264","H.265","VP9","AV1"]; current-index <=> root.s.video-codec; }
                     }
                 }
                 FormRow {
-                    label: "Idioma do áudio e das legendas";
-                    hint: "Exemplo pt ou en. Deixe a legenda vazia para desativar.";
+                    label: @tr("Idioma do áudio e das legendas");
+                    hint: @tr("Exemplo pt ou en. Deixe a legenda vazia para desativar.");
                     HorizontalLayout {
                         spacing:8px;
-                        LineEdit { width:110px; placeholder-text:"Áudio"; text <=> root.s.video-audio; }
-                        LineEdit { width:140px; placeholder-text:"Legenda"; text <=> root.s.video-subtitles; }
+                        LineEdit { width:110px; placeholder-text:@tr("Áudio"); text <=> root.s.video-audio; }
+                        LineEdit { width:140px; placeholder-text:@tr("Legenda"); text <=> root.s.video-subtitles; }
                     }
                 }
                 FormRow {
-                    label:"Salvar legenda em arquivo SRT separado";
+                    label:@tr("Salvar legenda em arquivo SRT separado");
                     Toggle { y:(parent.height - self.height)/2; checked <=> root.s.video-srt; }
                 }
                 FormRow {
-                    label: "API local";
-                    hint: "Acesso por token. Reinicie o Riverhaul após alterar.";
+                    label: @tr("API local");
+                    hint: @tr("Acesso por token. Reinicie o Riverhaul após alterar.");
                     Toggle { y: (parent.height - self.height) / 2; checked <=> root.s.api-enabled; }
                 }
                 FormRow {
                     label: "Click'n'Load";
-                    hint: "Receber links na porta 9666 após reiniciar.";
+                    hint: @tr("Receber links na porta 9666 após reiniciar.");
                     Toggle { y: (parent.height - self.height) / 2; checked <=> root.s.click-n-load; }
                 }
             }
 
-            if !root.plugins-only && root.matches(filter.text,"captcha ocr 2captcha anticaptcha capsolver imagem desafio turnstile navegador"): Section {
-                title: "Captcha";
+            if !root.plugins-only && root.matches(filter.text,@tr("captcha ocr 2captcha anticaptcha capsolver imagem desafio turnstile navegador")): Section {
+                title: @tr("Captcha");
                 FormRow {
-                    label: "OCR local";
-                    hint: "Lê captchas de imagem no próprio PC, sem enviar a imagem para fora. Na primeira vez baixa dois modelos (~12 MB).";
+                    label: @tr("OCR local");
+                    hint: @tr("Lê captchas de imagem no próprio PC, sem enviar a imagem para fora. Na primeira vez baixa dois modelos (~12 MB).");
                     Toggle { y: (parent.height - self.height) / 2; checked <=> root.s.captcha-ocr; }
                 }
                 FormRow {
-                    label: "Navegador interno";
-                    hint: "Resolve Turnstile, reCAPTCHA e hCaptcha abrindo a página num navegador escondido. Na maioria das vezes passa sem clique; se não passar, usa o serviço externo ou pede ajuda.";
+                    label: @tr("Navegador interno");
+                    hint: @tr("Resolve Turnstile, reCAPTCHA e hCaptcha abrindo a página num navegador escondido. Na maioria das vezes passa sem clique; se não passar, usa o serviço externo ou pede ajuda.");
                     Toggle { y: (parent.height - self.height) / 2; checked <=> root.s.captcha-browser; }
                 }
                 FormRow {
-                    label: "Serviço externo";
-                    hint: "Resolve o desafio informado pelo plugin quando o OCR não serve. A chave fica no cofre criptografado.";
+                    label: @tr("Serviço externo");
+                    hint: @tr("Resolve o desafio informado pelo plugin quando o OCR não serve. A chave fica no cofre criptografado.");
                     ComboBox {
                         width: 180px;
-                        model: ["Nenhum", "2Captcha", "Anti-Captcha", "CapSolver"];
+                        model: [@tr("Nenhum"), "2Captcha", "Anti-Captcha", "CapSolver"];
                         current-index <=> root.s.captcha-provider;
                     }
                 }
@@ -316,50 +316,50 @@ export component SettingsPage inherits Rectangle {
                         spacing: 6px;
                         LineEdit {
                             width: 320px;
-                            placeholder-text: "Chave da API";
+                            placeholder-text: @tr("Chave da API");
                             input-type: InputType.password;
                             text <=> root.s.captcha-key;
                         }
                         ToolButton { outline: true;
-                            text: "Salvar chave";
+                            text: @tr("Salvar chave");
                             enabled: root.s.captcha-key != "";
                             clicked => { root.save-captcha-key(root.s.captcha-provider, root.s.captcha-key); }
                         }
                         ToolButton { outline: true;
-                            text: "Remover";
+                            text: @tr("Remover");
                             danger: true;
                             enabled: root.s.captcha-key-set;
                             clicked => { root.clear-captcha-key(root.s.captcha-provider); }
                         }
                     }
                     Text {
-                        text: root.s.captcha-key-set ? "Chave salva no cofre." : "Nenhuma chave salva para este serviço.";
+                        text: root.s.captcha-key-set ? @tr("Chave salva no cofre.") : @tr("Nenhuma chave salva para este serviço.");
                         color: Theme.muted;
                         font-size: Theme.fs-small;
                     }
                 }
             }
 
-            if !root.plugins-only && root.matches(filter.text,"proteção executáveis domínios bloqueados dns seguro plugins desenvolvedor"): Section {
-                title: "Proteção";
+            if !root.plugins-only && root.matches(filter.text,@tr("proteção executáveis domínios bloqueados dns seguro plugins desenvolvedor")): Section {
+                title: @tr("Proteção");
                 FormRow {
-                    label:"Modo desenvolvedor";
-                    hint:"Permite plugins locais sem assinatura. Reinicie após alterar.";
+                    label:@tr("Modo desenvolvedor");
+                    hint:@tr("Permite plugins locais sem assinatura. Reinicie após alterar.");
                     Toggle { y:(parent.height - self.height)/2; checked <=> root.s.developer-mode; }
                 }
                 FormRow {
-                    label: "Avisar sobre executáveis";
-                    hint: "Ao adicionar .exe, .msi, .bat, .ps1 e outros que rodam ao abrir.";
+                    label: @tr("Avisar sobre executáveis");
+                    hint: @tr("Ao adicionar .exe, .msi, .bat, .ps1 e outros que rodam ao abrir.");
                     Toggle { y: (parent.height - self.height) / 2; checked <=> root.s.warn-executables; }
                 }
                 FormRow {
-                    label: "Domínios bloqueados";
-                    hint: "Separados por vírgula. Vale também para os subdomínios: bloquear site.com bloqueia cdn.site.com.";
-                    LineEdit { width: 380px; placeholder-text: "nenhum"; text <=> root.s.blocked-domains; }
+                    label: @tr("Domínios bloqueados");
+                    hint: @tr("Separados por vírgula. Vale também para os subdomínios: bloquear site.com bloqueia cdn.site.com.");
+                    LineEdit { width: 380px; placeholder-text: @tr("nenhum"); text <=> root.s.blocked-domains; }
                 }
                 FormRow {
-                    label: "DNS seguro quando um site não é encontrado";
-                    hint: "Se o seu provedor ou roteador esconder um site, pergunta ao DNS da Cloudflare ou do Google por HTTPS.";
+                    label: @tr("DNS seguro quando um site não é encontrado");
+                    hint: @tr("Se o seu provedor ou roteador esconder um site, pergunta ao DNS da Cloudflare ou do Google por HTTPS.");
                     Toggle { y: (parent.height - self.height) / 2; checked <=> root.s.dns-fallback; }
                 }
             }
@@ -370,15 +370,15 @@ export component SettingsPage inherits Rectangle {
                     padding-bottom: 8px;
                     spacing: 12px;
                     Text {
-                        text: "O modo desenvolvedor ativa a recarga automática dos plugins locais. Consulte docs/PLUGINS.md.";
+                        text: @tr("O modo desenvolvedor ativa a recarga automática dos plugins locais. Consulte docs/PLUGINS.md.");
                         color: Theme.muted;
                         font-size: Theme.fs-small;
                         wrap: word-wrap;
                         horizontal-stretch: 1;
                         vertical-alignment: center;
                     }
-                    ToolButton { outline: true; text: "Abrir pasta de plugins"; clicked => { root.open-plugins(); } }
-                    ToolButton { outline: true; text:"Recarregar"; clicked => { root.reload-plugins(); } }
+                    ToolButton { outline: true; text: @tr("Abrir pasta de plugins"); clicked => { root.open-plugins(); } }
+                    ToolButton { outline: true; text:@tr("Recarregar"); clicked => { root.reload-plugins(); } }
                 }
                 for e in root.plugin-errors: Rectangle {
                     height: err-text.preferred-height + 12px;
@@ -401,53 +401,53 @@ export component SettingsPage inherits Rectangle {
                         Text { text: p.name; color: Theme.text; font-size: Theme.fs; vertical-alignment: center; min-width: 140px; }
                         Text { text: p.version; color: Theme.muted; font-size: Theme.fs-small; vertical-alignment: center; min-width: 48px; }
                         Text { text: p.domains; color: Theme.muted; font-size: Theme.fs-small; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
-                        Text { text: p.origin; color: p.origin == "embutido" ? Theme.faint : Theme.accent; font-size: Theme.fs-small; vertical-alignment: center; }
+                        Text { text: p.origin; color: p.origin == @tr("embutido") ? Theme.faint : Theme.accent; font-size: Theme.fs-small; vertical-alignment: center; }
                     }
                 }
             }
 
-            if !root.plugins-only && root.matches(filter.text,"avisos notificações aparência tema conta captcha disco falhar concluído não perturbe registro log erros"): Section {
-                title: "Avisos e aparência";
+            if !root.plugins-only && root.matches(filter.text,@tr("avisos notificações aparência tema conta captcha disco falhar concluído não perturbe registro log erros")): Section {
+                title: @tr("Avisos e aparência");
                 FormRow {
-                    label: "Pacote concluído";
+                    label: @tr("Pacote concluído");
                     Toggle { y: (parent.height - self.height) / 2; checked <=> root.s.notify-finished; }
                 }
                 FormRow {
-                    label: "Avisar quando falhar";
+                    label: @tr("Avisar quando falhar");
                     Toggle { y: (parent.height - self.height) / 2; checked <=> root.s.notify-failed; }
                 }
                 FormRow {
-                    label:"Não perturbe";
+                    label:@tr("Não perturbe");
                     Toggle { y: (parent.height - self.height) / 2; checked <=> root.s.quiet; }
                 }
                 FormRow {
-                    label:"Arquivo concluído";
+                    label:@tr("Arquivo concluído");
                     Toggle { y: (parent.height - self.height) / 2; checked <=> root.s.notify-file; }
                 }
                 FormRow {
-                    label:"Disco quase cheio";
+                    label:@tr("Disco quase cheio");
                     Toggle { y: (parent.height - self.height) / 2; checked <=> root.s.notify-space; }
                 }
                 FormRow {
-                    label:"Captcha pendente";
+                    label:@tr("Captcha pendente");
                     Toggle { y: (parent.height - self.height) / 2; checked <=> root.s.notify-captcha; }
                 }
                 FormRow {
-                    label:"Conta expirada";
+                    label:@tr("Conta expirada");
                     Toggle { y: (parent.height - self.height) / 2; checked <=> root.s.notify-account; }
                 }
                 FormRow {
-                    label: "Tema";
+                    label: @tr("Tema");
                     ComboBox {
                         width: 160px;
-                        model: ["Seguir o sistema", "Claro", "Escuro"];
+                        model: [@tr("Seguir o sistema"), @tr("Claro"), @tr("Escuro")];
                         current-index <=> root.s.theme;
                     }
                 }
                 FormRow {
-                    label: "Registro de atividade";
-                    hint: "O que cada download fez e por que falhou. Os links entram sem senhas, tokens nem chaves.";
-                    ToolButton { outline: true; text: "Abrir pasta"; clicked => { root.open-logs(); } }
+                    label: @tr("Registro de atividade");
+                    hint: @tr("O que cada download fez e por que falhou. Os links entram sem senhas, tokens nem chaves.");
+                    ToolButton { outline: true; text: @tr("Abrir pasta"); clicked => { root.open-logs(); } }
                 }
             }
         }

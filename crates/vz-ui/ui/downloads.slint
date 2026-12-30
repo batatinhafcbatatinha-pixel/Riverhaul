@@ -29,11 +29,11 @@ component Header inherits Rectangle {
         padding-left: 16px;
         padding-right: 16px;
         spacing: 16px;
-        Text { text: "Nome"; color: Theme.muted; font-size: Theme.fs-small; font-weight: 600; vertical-alignment: center; horizontal-stretch: 1; }
-        Text { text: "Estado"; color: Theme.muted; font-size: Theme.fs-small; font-weight: 600; vertical-alignment: center; width: 190px; }
-        Text { text: "Progresso"; color: Theme.muted; font-size: Theme.fs-small; font-weight: 600; vertical-alignment: center; width: 200px; }
-        Text { text: "Velocidade"; color: Theme.muted; font-size: Theme.fs-small; font-weight: 600; vertical-alignment: center; width: 84px; horizontal-alignment: right; }
-        Text { text: "Restante"; color: Theme.muted; font-size: Theme.fs-small; font-weight: 600; vertical-alignment: center; width: 92px; horizontal-alignment: right; }
+        Text { text: @tr("Nome"); color: Theme.muted; font-size: Theme.fs-small; font-weight: 600; vertical-alignment: center; horizontal-stretch: 1; }
+        Text { text: @tr("Estado"); color: Theme.muted; font-size: Theme.fs-small; font-weight: 600; vertical-alignment: center; width: 190px; }
+        Text { text: @tr("Progresso"); color: Theme.muted; font-size: Theme.fs-small; font-weight: 600; vertical-alignment: center; width: 200px; }
+        Text { text: @tr("Velocidade"); color: Theme.muted; font-size: Theme.fs-small; font-weight: 600; vertical-alignment: center; width: 84px; horizontal-alignment: right; }
+        Text { text: @tr("Restante"); color: Theme.muted; font-size: Theme.fs-small; font-weight: 600; vertical-alignment: center; width: 92px; horizontal-alignment: right; }
     }
     Rectangle { y: parent.height - 1px; height: 1px; background: Theme.border; }
 }
@@ -72,7 +72,7 @@ component Row inherits Rectangle {
                 }
             }
             Text {
-                text: item.package + " em " + item.host;
+                text: @tr("{} em {}", item.package, item.host);
                 color: Theme.muted;
                 font-size: Theme.fs-small;
                 overflow: elide;
@@ -171,38 +171,38 @@ component Row inherits Rectangle {
         width: 100%;
         height: 100%;
         Menu {
-            MenuItem { title: root.collector ? "Baixar" : "Iniciar"; activated => { root.menu("start"); } }
-            MenuItem { title: "Baixar agora"; activated => { root.menu("now"); } }
-            MenuItem { title: "Pausar"; enabled: !root.collector; activated => { root.menu("pause"); } }
+            MenuItem { title: root.collector ? @tr("Baixar") : @tr("Iniciar"); activated => { root.menu("start"); } }
+            MenuItem { title: @tr("Baixar agora"); activated => { root.menu("now"); } }
+            MenuItem { title: @tr("Pausar"); enabled: !root.collector; activated => { root.menu("pause"); } }
             MenuSeparator { }
             Menu {
-                title: "Prioridade";
-                MenuItem { title: "Alta"; activated => { root.menu("high"); } }
-                MenuItem { title: "Normal"; activated => { root.menu("normal"); } }
-                MenuItem { title: "Baixa"; activated => { root.menu("low"); } }
+                title: @tr("Prioridade");
+                MenuItem { title: @tr("Alta"); activated => { root.menu("high"); } }
+                MenuItem { title: @tr("Normal"); activated => { root.menu("normal"); } }
+                MenuItem { title: @tr("Baixa"); activated => { root.menu("low"); } }
             }
             Menu {
-                title: "Ordem";
-                MenuItem { title: "Mover para o início"; activated => { root.menu("top"); } }
-                MenuItem { title: "Mover para cima (Alt+↑)"; activated => { root.menu("up"); } }
-                MenuItem { title: "Mover para baixo (Alt+↓)"; activated => { root.menu("down"); } }
-                MenuItem { title: "Mover para o fim"; activated => { root.menu("bottom"); } }
+                title: @tr("Ordem");
+                MenuItem { title: @tr("Mover para o início"); activated => { root.menu("top"); } }
+                MenuItem { title: @tr("Mover para cima (Alt+↑)"); activated => { root.menu("up"); } }
+                MenuItem { title: @tr("Mover para baixo (Alt+↓)"); activated => { root.menu("down"); } }
+                MenuItem { title: @tr("Mover para o fim"); activated => { root.menu("bottom"); } }
             }
             Menu {
-                title: "Limite de velocidade";
-                MenuItem { title: "Sem limite próprio"; activated => { root.menu("limit:0"); } }
+                title: @tr("Limite de velocidade");
+                MenuItem { title: @tr("Sem limite próprio"); activated => { root.menu("limit:0"); } }
                 MenuItem { title: "512 KB/s"; activated => { root.menu("limit:512"); } }
                 MenuItem { title: "1 MB/s"; activated => { root.menu("limit:1024"); } }
                 MenuItem { title: "2 MB/s"; activated => { root.menu("limit:2048"); } }
                 MenuItem { title: "5 MB/s"; activated => { root.menu("limit:5120"); } }
                 MenuItem { title: "10 MB/s"; activated => { root.menu("limit:10240"); } }
             }
-            MenuItem { title: "Juntar a seleção neste pacote"; activated => { root.menu("merge"); } }
-            MenuItem { title: "Senha do pacote…"; activated => { root.menu("password"); } }
-            MenuItem { title: "Copiar link"; activated => { root.menu("copy"); } }
-            MenuItem { title: "Mostrar na pasta"; activated => { root.menu("open"); } }
+            MenuItem { title: @tr("Juntar a seleção neste pacote"); activated => { root.menu("merge"); } }
+            MenuItem { title: @tr("Senha do pacote…"); activated => { root.menu("password"); } }
+            MenuItem { title: @tr("Copiar link"); activated => { root.menu("copy"); } }
+            MenuItem { title: @tr("Mostrar na pasta"); activated => { root.menu("open"); } }
             MenuSeparator { }
-            MenuItem { title: "Remover"; activated => { root.menu("remove"); } }
+            MenuItem { title: @tr("Remover"); activated => { root.menu("remove"); } }
         }
         ta := TouchArea {
             pointer-event(e) => {
@@ -249,15 +249,15 @@ export component DownloadsPage inherits Rectangle {
             padding-left: 16px;
             spacing: 1px;
             height: 52px;
-            ToolButton { text: "Adicionar"; tip: "Adicionar links"; primary: true; clicked => { root.add(); } }
-            ToolButton { text: root.collector ? "Baixar selecionados" : "Iniciar"; enabled: root.has-selection; clicked => { root.start-selected(); } }
-            if !root.collector: ToolButton { text: "Pausar"; enabled: root.has-selection; clicked => { root.pause-selected(); } }
-            ToolButton { text: "Remover"; enabled: root.has-selection; clicked => { root.remove-selected(); } }
-            ToolButton { text: "Senha…"; enabled: root.has-selection; clicked => { root.password-selected(); } }
+            ToolButton { text: @tr("Adicionar"); tip: @tr("Adicionar links"); primary: true; clicked => { root.add(); } }
+            ToolButton { text: root.collector ? @tr("Baixar selecionados") : @tr("Iniciar"); enabled: root.has-selection; clicked => { root.start-selected(); } }
+            if !root.collector: ToolButton { text: @tr("Pausar"); enabled: root.has-selection; clicked => { root.pause-selected(); } }
+            ToolButton { text: @tr("Remover"); enabled: root.has-selection; clicked => { root.remove-selected(); } }
+            ToolButton { text: @tr("Senha…"); enabled: root.has-selection; clicked => { root.password-selected(); } }
             Rectangle { width: 1px; background: Theme.border; }
-            ToolButton { text: root.collector ? "Baixar todos" : "Retomar tudo"; enabled: root.total-count > 0; clicked => { root.start-all(); } }
-            if !root.collector: ToolButton { text: "Pausar tudo"; clicked => { root.pause-all(); } }
-            if !root.collector: ToolButton { text: "Limpar concluídos"; clicked => { root.clear-finished(); } }
+            ToolButton { text: root.collector ? @tr("Baixar todos") : @tr("Retomar tudo"); enabled: root.total-count > 0; clicked => { root.start-all(); } }
+            if !root.collector: ToolButton { text: @tr("Pausar tudo"); clicked => { root.pause-all(); } }
+            if !root.collector: ToolButton { text: @tr("Limpar concluídos"); clicked => { root.clear-finished(); } }
             Rectangle { horizontal-stretch: 1; }
         }
         // Busca e ordem
@@ -269,12 +269,12 @@ export component DownloadsPage inherits Rectangle {
             LineEdit {
                 horizontal-stretch: 1;
                 max-width: 320px;
-                placeholder-text: "Buscar por nome, site ou pacote";
+                placeholder-text: @tr("Buscar por nome, site ou pacote");
                 text <=> root.search;
                 edited(t) => { root.search-changed(t); }
             }
             Rectangle { horizontal-stretch: 1; }
-            Text { text: "Ordem de download"; color: Theme.muted; font-size: Theme.fs-small; vertical-alignment: center; }
+            Text { text: @tr("Ordem de download"); color: Theme.muted; font-size: Theme.fs-small; vertical-alignment: center; }
             ComboBox {
                 width: 190px;
                 model: root.sort-options;
@@ -289,15 +289,15 @@ export component DownloadsPage inherits Rectangle {
                 alignment: center;
                 spacing: 6px;
                 Text {
-                    text: root.collector ? "O coletor está vazio" : "Nenhum download na lista";
+                    text: root.collector ? @tr("O coletor está vazio") : @tr("Nenhum download na lista");
                     color: Theme.text;
                     font-size: 15px;
                     horizontal-alignment: center;
                 }
                 Text {
                     text: root.collector
-                        ? (root.clipboard-on ? "Links de arquivos que você copiar aparecem aqui automaticamente." : "A captura da área de transferência está desligada (Configurações).")
-                        : "Copie links e pressione Ctrl+V, arraste-os para cá ou use \"Adicionar\".";
+                        ? (root.clipboard-on ? @tr("Links de arquivos que você copiar aparecem aqui automaticamente.") : @tr("A captura da área de transferência está desligada (Configurações)."))
+                        : @tr("Copie links e pressione Ctrl+V, arraste-os para cá ou use \"Adicionar\".");
                     color: Theme.muted;
                     font-size: Theme.fs;
                     horizontal-alignment: center;
@@ -307,7 +307,7 @@ export component DownloadsPage inherits Rectangle {
         if root.total-count > 0 && root.rows.length == 0: Rectangle {
             vertical-stretch: 1;
             Text {
-                text: "Nada corresponde a \"" + root.search + "\"";
+                text: @tr("Nada corresponde a \"{}\"", root.search);
                 color: Theme.muted;
                 font-size: Theme.fs;
             }

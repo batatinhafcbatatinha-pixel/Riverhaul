@@ -25,6 +25,7 @@ use vz_engine::vz_core::config::{
     CaptchaProvider, Connections, DuplicateAction, Theme as ThemeMode,
 };
 use vz_engine::vz_core::events::{Event, NoticeLevel};
+use vz_engine::vz_core::lang::{self, tr, trf};
 use vz_engine::vz_core::log;
 use vz_engine::vz_core::model::{LinkId, LinkState, PackageId, Priority};
 use vz_engine::vz_core::order::{Shift, SortKey};
@@ -58,6 +59,7 @@ fn main() {
         .thread_name("riverhaul-io")
         .build()
         .expect("runtime tokio");
+    lang::init();
     let dir = vz_engine::vz_core::data_dir();
     let logs = dir.join("logs");
     log::init(&logs);
@@ -78,8 +80,9 @@ fn main() {
                     .set_level(rfd::MessageLevel::Error)
                     .set_title("Riverhaul")
                     .set_description(format!(
-                        "Não foi possível abrir os dados em {}:\n{e}",
-                        dir.display()
+                        "{}\n{}",
+                        trf("Não foi possível abrir os dados em {}:", &[&dir.display()]),
+                        lang::message(&e.to_string())
                     ))
                     .show();
                 return;
@@ -96,7 +99,7 @@ fn main() {
     {
         let _guard = rt.enter();
         vz_api::start(engine.clone(), &dir, |count, host| {
-            rfd::MessageDialog::new().set_title("Click'n'Load").set_description(format!("Adicionar {count} link(s)? Primeiro domínio: {host}. Se o início automático estiver ativo, o download começará agora.")).set_buttons(rfd::MessageButtons::YesNo).show()==rfd::MessageDialogResult::Yes
+            rfd::MessageDialog::new().set_title("Click'n'Load").set_description(trf("Adicionar {} link(s)? Primeiro domínio: {}. Se o início automático estiver ativo, o download começará agora.", &[&count, &host])).set_buttons(rfd::MessageButtons::YesNo).show()==rfd::MessageDialogResult::Yes
         });
     }
 
@@ -109,6 +112,7 @@ fn main() {
     }
 
     let ui = AppWindow::new().expect("criar janela");
+    select_language();
     {
         let w = ui.as_weak();
         let handle = rt.handle().clone();
@@ -136,7 +140,7 @@ fn main() {
                     }
                     match result {
                         Ok(items) => {
-                            let mut tracks = vec![SharedString::from("Automático")];
+                            let mut tracks = vec![SharedString::from(tr("Automático"))];
                             tracks.extend(items.into_iter().map(SharedString::from));
                             ui.set_tracks(ModelRc::new(VecModel::from(tracks)));
                         }
@@ -176,7 +180,7 @@ fn main() {
         ui.on_import_links(move || {
             let Some(ui) = w.upgrade() else { return };
             let Some(path) = rfd::FileDialog::new()
-                .add_filter("Listas e DLC", &["txt", "crawljob", "url", "dlc"])
+                .add_filter(tr("Listas e DLC"), &["txt", "crawljob", "url", "dlc"])
                 .pick_file()
             else {
                 return;
@@ -400,7 +404,7 @@ fn main() {
     ui.set_sort_options(ModelRc::new(VecModel::from(
         SortKey::ALL
             .iter()
-            .map(|k| SharedString::from(k.label()))
+            .map(|k| SharedString::from(tr(k.label())))
             .collect::<Vec<_>>(),
     )));
     let cfg = engine.config();
@@ -453,6 +457,14 @@ fn main() {
 
     ui.run().expect("loop da interface");
     rt.block_on(engine.shutdown());
+}
+
+/// Os textos das telas seguem a mesma língua do resto do programa.
+fn select_language() {
+    let code = if lang::english() { "en" } else { "" };
+    if let Err(e) = slint::select_bundled_translation(code) {
+        log::warn(format!("tradução indisponível: {e}"));
+    }
 }
 
 /// Abre "Adicionar links" vazio, com as opções padrão.
@@ -618,8 +630,8 @@ fn selected_ids(st: &Rc<RefCell<UiState>>) -> Vec<LinkId> {
     st.borrow().selected.iter().map(|&i| LinkId(i)).collect()
 }
 
-fn toast(ui: &AppWindow, text: impl Into<SharedString>, error: bool) {
-    ui.set_toast(text.into());
+fn toast(ui: &AppWindow, text: impl AsRef<str>, error: bool) {
+    ui.set_toast(lang::message(text.as_ref()).into());
     ui.set_toast_error(error);
     let w = ui.as_weak();
     let shown = ui.get_toast();
@@ -715,12 +727,8 @@ fn wire_callbacks(
             ) {
                 ui.set_show_add(false);
                 ui.set_add_password("".into());
-                let to = if ui.get_add_start() || engine.config().autostart {
-                    "a fila"
-                } else {
-                    "o Coletor"
-                };
-                if let Some((msg, alert)) = view::add_message(&r, to) {
+                let queued = ui.get_add_start() || engine.config().autostart;
+                if let Some((msg, alert)) = view::add_message(&r, queued) {
                     toast(&ui, msg, alert);
                 }
             }
@@ -1168,7 +1176,7 @@ fn wire_callbacks(
                 let cfg = engine.config();
                 ui.set_settings(view::settings_from_with_keys(&cfg, &engine.captcha_keys()));
                 ui.invoke_apply_theme(theme_index(cfg.theme));
-                ui.set_saved_note("Salvo".into());
+                ui.set_saved_note(tr("Salvo").into());
                 let w2 = ui.as_weak();
                 Timer::single_shot(Duration::from_secs(2), move || {
                     if let Some(ui) = w2.upgrade() {
@@ -1230,7 +1238,7 @@ fn wire_space_dialog(ui: &AppWindow, engine: &Engine, space: &SpacePending) {
         ui.on_space_move(move || {
             let Some(ui) = w.upgrade() else { return };
             let Some(folder) = rfd::FileDialog::new()
-                .set_title("Baixar em outra pasta")
+                .set_title(tr("Baixar em outra pasta"))
                 .set_directory(engine.config().download_dir)
                 .pick_folder()
             else {
@@ -1375,7 +1383,7 @@ fn show_plugins(ui: &AppWindow, engine: &Engine) {
         .iter()
         .map(|(f, e)| {
             let file = f.file_name().unwrap_or(f.as_os_str()).to_string_lossy();
-            format!("{file}: {e}").into()
+            format!("{file}: {}", lang::message(e)).into()
         })
         .collect();
     ui.set_plugin_errors(ModelRc::new(VecModel::from(errs)));
@@ -1608,8 +1616,7 @@ fn watch_clipboard(ui: &AppWindow, engine: &Engine, st: &Rc<RefCell<UiState>>) {
     if let Some(mut r) = report(ui, engine.add_links(&urls, None, start)) {
         // Copiar de novo o que já está na lista não merece aviso.
         r.duplicates.clear();
-        let dest = if start { "a fila" } else { "o Coletor" };
-        if let Some((msg, alert)) = view::add_message(&r, dest) {
+        if let Some((msg, alert)) = view::add_message(&r, start) {
             toast(ui, msg, alert);
         }
     }
@@ -1689,7 +1696,7 @@ fn show_history(ui: &AppWindow, engine: &Engine, q: &str) {
             Err(e) => message = e.to_string(),
         }
     }
-    ui.set_history_message(message.into());
+    ui.set_history_message(lang::message(&message).into());
 }
 
 fn first_captcha(engine: &Engine) -> Option<vz_engine::vz_core::model::Link> {
@@ -1785,7 +1792,7 @@ fn refresh(
     ui.set_limit_text(
         engine
             .current_speed_limit()
-            .map(|l| format!("Limite: {}", view::speed_text(l as f64)))
+            .map(|l| trf("Limite: {}", &[&view::speed_text(l as f64)]))
             .unwrap_or_default()
             .into(),
     );

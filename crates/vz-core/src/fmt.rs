@@ -53,7 +53,7 @@ pub fn file_dest(dir: &Path, name: &str) -> PathBuf {
 }
 
 /// Subpasta do pacote a partir do modelo das configurações. Variáveis:
-/// `{pacote}`, `{host}` e `{data}` (AAAA-MM-DD). `/` ou `\\` criam níveis;
+/// `{pacote}`, `{host}` e `{data}` (AAAA-MM-DD), ou `{package}` e `{date}`. `/` ou `\\` criam níveis;
 /// cada nível é limpo com [`sanitize`] e `.`/`..`/vazios são ignorados.
 /// Modelo vazio ou sem nenhum nível válido equivale a `{pacote}`.
 pub fn package_dir(template: &str, package: &str, host: &str, date: &str) -> PathBuf {
@@ -61,8 +61,10 @@ pub fn package_dir(template: &str, package: &str, host: &str, date: &str) -> Pat
     for seg in template.split(['/', '\\']) {
         let seg = seg
             .replace("{pacote}", package)
+            .replace("{package}", package)
             .replace("{host}", host)
-            .replace("{data}", date);
+            .replace("{data}", date)
+            .replace("{date}", date);
         let seg = seg.trim();
         if seg.is_empty() || seg == "." || seg == ".." {
             continue;
@@ -75,7 +77,7 @@ pub fn package_dir(template: &str, package: &str, host: &str, date: &str) -> Pat
     p
 }
 
-/// `1536` → `"1,5 KB"`. Usa base 1024 e vírgula decimal (pt-BR).
+/// `1536` → `"1,5 KB"`. Usa base 1024 e a vírgula ou o ponto da língua.
 pub fn human_size(b: u64) -> String {
     const U: [&str; 5] = ["B", "KB", "MB", "GB", "TB"];
     let mut f = b as f64;
@@ -87,7 +89,7 @@ pub fn human_size(b: u64) -> String {
     if i == 0 {
         format!("{b} B")
     } else {
-        format!("{f:.1} {}", U[i]).replace('.', ",")
+        crate::lang::decimal(format!("{f:.1} {}", U[i]))
     }
 }
 
@@ -127,6 +129,7 @@ mod tests {
         let d = |t| package_dir(t, "Série: T1", "mega.nz", "2026-12-17");
         assert_eq!(d("{pacote}"), PathBuf::from("Série_ T1"));
         assert_eq!(d(""), PathBuf::from("Série_ T1"));
+        assert_eq!(d("{package} {date}"), PathBuf::from("Série_ T1 2026-12-17"));
         assert_eq!(
             d("{host}/{pacote}"),
             PathBuf::from("mega.nz").join("Série_ T1")

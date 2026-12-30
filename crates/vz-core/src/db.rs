@@ -247,8 +247,8 @@ impl Db {
 
     pub fn search(&self, query: &str) -> Result<Vec<(i64, String, String, String)>> {
         let filter=match query.trim().to_lowercase().as_str(){
-            "falhou"=>Some("s.state='failed'"),
-            "hoje"=>Some("date(coalesce(l.added_at,h.finished_at),'unixepoch','localtime')=date('now','localtime')"),
+            "falhou"|"failed"=>Some("s.state='failed'"),
+            "hoje"|"today"=>Some("date(coalesce(l.added_at,h.finished_at),'unixepoch','localtime')=date('now','localtime')"),
             "> 1 gb"=>Some("coalesce(l.size,h.size)>1073741824"),
             _=>None
         };
@@ -745,6 +745,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!(db.search("falhou").unwrap().len(), 1);
+        assert_eq!(db.search("failed").unwrap().len(), 1);
         assert_eq!(db.statistics().unwrap()[0].failed, 1);
         db.record_savings(1024).unwrap();
         assert_eq!(db.savings().unwrap(), 1024);

@@ -1,40 +1,48 @@
-# Vazão
+# Riverhaul
 
-Gerenciador de downloads para Windows, escrito em **Rust** com interface em **Slint**.
+**English** | [Português (Brasil)](docs/README.pt-BR.md)
 
-- Várias conexões por arquivo, retomada e limite de velocidade global, por horário e por download.
-- 35 plugins de sites em JavaScript, com recarga ao vivo, e 19 configurações prontas para repositórios públicos. Dá para [criar os seus](docs/PLUGINS.md).
-- Coletor de links: área de transferência, arrastar e soltar, `.txt`, `.crawljob`, `.dlc` e Click'n'Load.
-- Hash, Windows Defender, quarentena e espaço em disco conferidos antes de liberar o arquivo.
-- Contas e senhas num cofre criptografado (DPAPI ou senha mestra).
-- Extração automática com 7-Zip e vídeos com yt-dlp e FFmpeg, inclusive playlists do YouTube.
-- API local, linha de comando (`vz`) e página para o celular.
+Download manager for Windows, written in **Rust** with a **Slint** interface. The app itself is in Brazilian Portuguese.
 
-Ainda não há instalador: é preciso compilar.
+![Download list](docs/img/downloads.jpg)
 
-## Compilar
+- Several connections per file, resume, and speed limits: global, by time of day or per download.
+- Link collector: clipboard, drag and drop, `.txt`, `.crawljob`, `.dlc` and Click'n'Load.
+- 36 site plugins in JavaScript, and you can [write your own](docs/PLUGINS.md).
+- Video through yt-dlp and FFmpeg, including YouTube playlists.
+- Hash check, Windows Defender scan, quarantine and automatic extraction.
+- Accounts and passwords in an encrypted vault.
+- Local API, command line (`vz`) and a page for your phone.
 
-Precisa do Rust (toolchain MSVC) e do Visual Studio Build Tools com o workload "C++".
+## Sites
+
+| Site | What it downloads |
+|---|---|
+| YouTube | Videos and playlists |
+| Instagram, Facebook, TikTok, X, Vimeo and others | Videos |
+| Reddit | Photos and galleries; videos need a saved account |
+| Pinterest, Tumblr | Photos and videos from a post |
+| GitHub | Every file in the latest release, or in the one you link to |
+| MEGA, Google Drive, Dropbox, GoFile, Pixeldrain and others | Files |
+
+The **Plugins** screen has the full list. Direct links work from any site.
+
+![Collector listing a GitHub release](docs/img/collector.jpg)
+
+## Build
+
+There is no installer yet. You need Rust 1.91+ (MSVC toolchain) and the Visual Studio Build Tools with the C++ workload.
 
 ```powershell
 cargo build --release --workspace
 ```
 
-Execute `target\release\vazao.exe`. O mesmo build gera `vz.exe`, para a API local, e `jd-port.exe`, para analisar plugins Java.
+Run `target\release\riverhaul.exe`. yt-dlp and FFmpeg are downloaded with your first video. To extract archives, install [7-Zip](https://www.7-zip.org) and add `7z.exe` to PATH.
 
-Testes e análise:
+## Docs (in Portuguese)
 
-```powershell
-cargo test --workspace
-cargo clippy --workspace --all-targets -- -D warnings
-```
+[User guide](docs/USO.md) · [Writing plugins](docs/PLUGINS.md) · [Architecture](docs/ARQUITETURA.md)
 
-## Documentação
+## License
 
-- [Guia de uso](docs/USO.md), com as [limitações conhecidas](docs/USO.md#pendências-do-roadmap)
-- [Como criar um plugin](docs/PLUGINS.md)
-- [Arquitetura e roadmap](docs/ARQUITETURA.md)
-
-## Licença
-
-[GPLv3](LICENSE). Os plugins adaptados do [JDownloader](https://jdownloader.org) (GPLv3) mantêm os créditos originais. Este projeto não tem ligação com a AppWork GmbH.
+[GPLv3](LICENSE). Plugins adapted from [JDownloader](https://jdownloader.org) (GPLv3) keep their original credits. Not affiliated with AppWork GmbH.

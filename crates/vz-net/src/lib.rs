@@ -1,4 +1,4 @@
-//! Motor de download do Vazão.
+//! Motor de download do Riverhaul.
 //!
 //! - várias conexões por arquivo, com divisão dinâmica de segmentos;
 //! - retomada após pausa ou queda do programa (arquivo `.vzpart.json`);

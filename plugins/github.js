@@ -10,7 +10,7 @@ export const manifest = {
   id: "github-releases",
   name: "GitHub Releases",
   version: "1.0.0",
-  author: "Vazão",
+  author: "Riverhaul",
   domains: ["github.com"],
   patterns: [],
   listPatterns: [

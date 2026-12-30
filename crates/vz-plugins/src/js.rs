@@ -252,7 +252,7 @@ const PRELUDE: &str = r#"
       e.vzSeconds = Math.max(1, Math.round(Number(seconds) || 60));
       throw e;
     },
-    // Só há streaming (HLS/DASH): o Vazão baixa a página original pelo yt-dlp.
+    // Só há streaming (HLS/DASH): o Riverhaul baixa a página original pelo yt-dlp.
     useYtdlp: (why) => {
       const e = new Error(why ? String(why) : "vídeo em streaming");
       e.name = "VzYtdlp";

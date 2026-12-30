@@ -9,7 +9,7 @@ export const manifest = {
   id: "yandexdisk",
   name: "Yandex Disk",
   version: "1.0.0",
-  author: "Vazão",
+  author: "Riverhaul",
   domains: ["disk.yandex.ru", "disk.yandex.com", "disk.yandex.com.tr", "disk.yandex.kz", "disk.yandex.by", "yadi.sk"],
   patterns: [`${HOST}/[di]/[A-Za-z0-9_-]+/?#vzfile=.+`],
   listPatterns: [`${HOST}/[di]/[A-Za-z0-9_-]+/?(#vzpath=[^#]*)?$`],

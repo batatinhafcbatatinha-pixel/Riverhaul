@@ -9,7 +9,7 @@ export const manifest = {
   id: "imgbox",
   name: "imgbox",
   version: "1.0.0",
-  author: "Vazão",
+  author: "Riverhaul",
   domains: ["imgbox.com"],
   patterns: [`https?://(?:www\\.|i\\.)?imgbox\\.com/[A-Za-z0-9]{8}(?:[./?#]|$)`, CDN],
   listPatterns: [`https?://(?:www\\.)?imgbox\\.com/g/[A-Za-z0-9]+`],

@@ -7,7 +7,7 @@ export const manifest = {
   id: "cyberdrop",
   name: "Cyberdrop",
   version: "1.0.0",
-  author: "Vazão",
+  author: "Riverhaul",
   domains: ["cyberdrop.cr", "cyberdrop.me", "cyberdrop.to", "cyberdrop.cc"],
   patterns: [`${HOST}/[fe]/[^/?#]+`],
   listPatterns: [`${HOST}/a/[^/?#]+`],

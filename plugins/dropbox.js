@@ -5,7 +5,7 @@ export const manifest = {
   id: "dropbox",
   name: "Dropbox",
   version: "1.0.0",
-  author: "Vazão",
+  author: "Riverhaul",
   domains: ["dropbox.com", "dropboxusercontent.com"],
   patterns: ["https?://(www\\.)?dropbox\\.com/(s|sh|scl/fi|scl/fo)/.+"],
   maxConnections: { free: 8 },

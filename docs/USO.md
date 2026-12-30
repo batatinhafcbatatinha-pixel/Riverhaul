@@ -1,10 +1,10 @@
-# Vazão no Windows
+# Riverhaul no Windows
 
 ## Primeira execução
 
-Compile com `cargo build --workspace`. Abra `target\debug\vazao.exe`. Os dados ficam em `%APPDATA%\Vazao`. Para testar com um perfil separado, defina `VAZAO_DATA_DIR` antes de iniciar o programa e a CLI.
+Compile com `cargo build --workspace`. Abra `target\debug\riverhaul.exe`. Os dados ficam em `%APPDATA%\Riverhaul`. Para testar com um perfil separado, defina `RIVERHAUL_DATA_DIR` antes de iniciar o programa e a CLI.
 
-A pasta de dados inclui `config.toml`, `vazao.db`, a pasta `plugins`, a pasta `ocr` com os modelos de OCR baixados, o cofre `vault.bin` após salvar segredos a pasta `logs` e `api.token` quando a API estiver ativa. Não publique essa pasta. O SQLite contém as URLs completas, inclusive os fragmentos dos links do MEGA. O cofre protege senhas, sessões e chaves de serviços de captcha. A fila, o histórico e o índice de busca ficam no SQLite.
+A pasta de dados inclui `config.toml`, `riverhaul.db`, a pasta `plugins`, a pasta `ocr` com os modelos de OCR baixados, o cofre `vault.bin` após salvar segredos a pasta `logs` e `api.token` quando a API estiver ativa. Não publique essa pasta. O SQLite contém as URLs completas, inclusive os fragmentos dos links do MEGA. O cofre protege senhas, sessões e chaves de serviços de captcha. A fila, o histórico e o índice de busca ficam no SQLite.
 
 ## Coletor e plugins
 
@@ -30,7 +30,7 @@ Um link também pode ter limite próprio, em **Limite de velocidade** no menu de
 
 Em **Contas**, use **Desbloquear** com a senha mestra ou deixe em branco para o perfil do Windows. A primeira gravação define o método. A senha mestra usa Argon2id. O método do Windows protege a chave via DPAPI. O conteúdo é cifrado com XChaCha20-Poly1305. Guarde uma cópia da senha mestra. O aplicativo não tem recuperação de senha.
 
-Ao abrir um banco antigo com o cofre disponível, o Vazão migra senhas de pacotes para o cofre e deixa referências no SQLite. A migração não apaga cópias antigas do banco, backups ou dados residuais do WAL.
+Ao abrir um banco antigo com o cofre disponível, o Riverhaul migra senhas de pacotes para o cofre e deixa referências no SQLite. A migração não apaga cópias antigas do banco, backups ou dados residuais do WAL.
 
 No Windows, digite o domínio de um plugin embutido ou de um site de vídeo, como `youtube.com` ou `instagram.com`, e use **Entrar**. A janela WebView2 tem perfil temporário. Faça login no próprio site e feche a janela. Confirme se deseja guardar a sessão daquele domínio. Outra opção é informar manualmente cookies no formato `nome=valor; outro=valor`, ou usar **Importar cookies.txt…** com um arquivo no formato Netscape, o mesmo das extensões de navegador e do yt-dlp. Só entram os cookies válidos do domínio digitado. Apague o arquivo depois: ele dá acesso à conta. A validade manual usa o fim da data em UTC. A opção premium informa a modalidade ao plugin. O site decide se a sessão tem acesso.
 
@@ -38,11 +38,11 @@ A sessão é usada em HTTPS pelo plugin JavaScript embutido do domínio correspo
 
 Nos sites de vídeo, a sessão vai para o yt-dlp num arquivo temporário, apagado no fim do download. Endereços curtos usam a conta do site principal: `youtu.be` usa a de `youtube.com`. O Google costuma recusar o login em janelas de aplicativos; para o YouTube, prefira **Importar cookies.txt…**.
 
-Quando o plugin sabe consultar a conta (hoje, o Pixeldrain), o Vazão confere no site se a sessão ainda vale, se é premium, até quando e quanto tráfego resta. A consulta roda ao salvar ou entrar, ao abrir o cofre, a cada 6 horas e pelo botão **Conferir nos sites**. A tabela mostra a situação, a última consulta e a observação do site. Para os outros hosts valem os dados digitados.
+Quando o plugin sabe consultar a conta (hoje, o Pixeldrain), o Riverhaul confere no site se a sessão ainda vale, se é premium, até quando e quanto tráfego resta. A consulta roda ao salvar ou entrar, ao abrir o cofre, a cada 6 horas e pelo botão **Conferir nos sites**. A tabela mostra a situação, a última consulta e a observação do site. Para os outros hosts valem os dados digitados.
 
 AkiraBox, DataNodes e VikingFile podem solicitar captcha. O link aguarda sem ocupar uma vaga de download. Em **Contas**, abra o site e resolva o desafio. No Windows, confirme a transferência que a janela interceptar. Também é possível colar o HTTPS direto ou tentar novamente. Links vinculados à sessão do navegador podem expirar.
 
-Em **Configurações → Captcha** há duas opções automáticas, sempre antes da resolução manual. **OCR local** lê captchas de imagem no próprio PC com o motor `ocrs`; na primeira utilização baixa dois modelos ONNX (~12 MB) para `%APPDATA%\Vazao\ocr`. Também é possível escolher um **serviço externo** (2Captcha, Anti-Captcha ou CapSolver): a chave da API é salva no cofre e usada só quando o plugin informa um desafio de imagem ou token. Se o OCR errar, o serviço falhar ou não houver resolvedor configurado, o link volta a aguardar o captcha manual. AkiraBox, DataNodes e VikingFile entregam o desafio Turnstile com a sitekey da página, então passam pelo navegador interno e pelos serviços antes de chegar à janela manual.
+Em **Configurações → Captcha** há duas opções automáticas, sempre antes da resolução manual. **OCR local** lê captchas de imagem no próprio PC com o motor `ocrs`; na primeira utilização baixa dois modelos ONNX (~12 MB) para `%APPDATA%\Riverhaul\ocr`. Também é possível escolher um **serviço externo** (2Captcha, Anti-Captcha ou CapSolver): a chave da API é salva no cofre e usada só quando o plugin informa um desafio de imagem ou token. Se o OCR errar, o serviço falhar ou não houver resolvedor configurado, o link volta a aguardar o captcha manual. AkiraBox, DataNodes e VikingFile entregam o desafio Turnstile com a sitekey da página, então passam pelo navegador interno e pelos serviços antes de chegar à janela manual.
 
 ## Extração e vídeo
 
@@ -80,11 +80,11 @@ O Click'n'Load usa outra porta local, 9666. Aceita `/jdcheck.js`, `/flash/add` e
 
 ## Celular
 
-O cliente móvel é uma página responsiva servida pelo próprio Vazão. O serviço remoto fica desligado enquanto `remote_bind` estiver ausente. Para habilitar, coloque um certificado TLS confiável pelo celular em `remote.crt` e a chave privada em `remote.key`, ambos PEM na pasta de dados. Use um certificado válido para o endereço de acesso. Exemplo de campos na raiz de `config.toml`
+O cliente móvel é uma página responsiva servida pelo próprio Riverhaul. O serviço remoto fica desligado enquanto `remote_bind` estiver ausente. Para habilitar, coloque um certificado TLS confiável pelo celular em `remote.crt` e a chave privada em `remote.key`, ambos PEM na pasta de dados. Use um certificado válido para o endereço de acesso. Exemplo de campos na raiz de `config.toml`
 
 ```toml
 remote_bind = "192.168.1.10:9766"
-remote_origin = "https://vazao.example.org:9766"
+remote_origin = "https://riverhaul.example.org:9766"
 ```
 
 Use o IP da interface local e um nome que aponte para ela. Reinicie, abra **Contas**, clique em **Parear celular** e leia o QR em até dois minutos. Cada código vale uma vez. A autorização do navegador dura na aba. Reiniciar o desktop invalida as sessões móveis. O botão **Desconectar** limpa a sessão da aba. Não compartilhe capturas do QR.
@@ -97,7 +97,7 @@ A busca FTS5 usa prefixos de palavras, com até 500 resultados na fila e no hist
 
 ## Registro de atividade
 
-`logs/vazao.log`, na pasta de dados, guarda o início e o fim de cada download, os motivos de falha, os avisos e as mensagens dos plugins. O arquivo gira a cada 1 MB e ficam os quatro anteriores. O horário é UTC. Os links entram sem usuário, consulta e fragmento, onde costumam ficar tokens e chaves. Os nomes dos arquivos aparecem, então confira antes de publicar. Abra a pasta em **Configurações → Registro de atividade**.
+`logs/riverhaul.log`, na pasta de dados, guarda o início e o fim de cada download, os motivos de falha, os avisos e as mensagens dos plugins. O arquivo gira a cada 1 MB e ficam os quatro anteriores. O horário é UTC. Os links entram sem usuário, consulta e fragmento, onde costumam ficar tokens e chaves. Os nomes dos arquivos aparecem, então confira antes de publicar. Abra a pasta em **Configurações → Registro de atividade**.
 
 ## Porte e testes
 
@@ -109,16 +109,16 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 ```
 
-O inventário usa tree-sitter-java e identifica candidatos a domínio e expressão regular, classe-base e métodos de limite. A conversão gera um rascunho com marcadores `TODO(port)`. Revise o código e os créditos antes de instalá-lo. O teste externo usa variáveis `VAZAO_LIVE_<ID>` com URLs públicas, para os plugins JavaScript e para as configurações nativas. O workflow semanal cobre GitHub, GitLab, GitLab Inria, Arch Linux, KDE Invent, freedesktop.org, Debian Salsa, Framagit, VideoLAN, WineHQ, Codeberg, Gitea, Forgejo, Bitbucket, Hugging Face, arXiv, Pastebin, Zenodo e Internet Archive. Os demais hosts dependem de links públicos informados na hora (por exemplo `VAZAO_LIVE_MEGA`, `VAZAO_LIVE_PIXELDRAIN`, `VAZAO_LIVE_GOFILE`) porque os arquivos de teste expiram.
+O inventário usa tree-sitter-java e identifica candidatos a domínio e expressão regular, classe-base e métodos de limite. A conversão gera um rascunho com marcadores `TODO(port)`. Revise o código e os créditos antes de instalá-lo. O teste externo usa variáveis `RIVERHAUL_LIVE_<ID>` com URLs públicas, para os plugins JavaScript e para as configurações nativas. O workflow semanal cobre GitHub, GitLab, GitLab Inria, Arch Linux, KDE Invent, freedesktop.org, Debian Salsa, Framagit, VideoLAN, WineHQ, Codeberg, Gitea, Forgejo, Bitbucket, Hugging Face, arXiv, Pastebin, Zenodo e Internet Archive. Os demais hosts dependem de links públicos informados na hora (por exemplo `RIVERHAUL_LIVE_MEGA`, `RIVERHAUL_LIVE_PIXELDRAIN`, `RIVERHAUL_LIVE_GOFILE`) porque os arquivos de teste expiram.
 
 ```powershell
-$env:VAZAO_LIVE_GITHUB = "https://github.com/rust-lang/rust/blob/master/README.md"
+$env:RIVERHAUL_LIVE_GITHUB = "https://github.com/rust-lang/rust/blob/master/README.md"
 cargo test -p vz-plugins builtin::tests::live -- --ignored --nocapture
 ```
 
 Os testes de extração, mídia e TLS usam, respectivamente, 7-Zip e WinRAR, yt-dlp com FFmpeg e FFprobe, e OpenSSL. Eles retornam sem executar a parte externa quando os utilitários não estão instalados.
 
-Para publicar um catálogo assinado, gere uma chave com `jd-port catalog-key`, guarde a semente exibida e assine os módulos JavaScript com `jd-port catalog REVISAO PASTA_DE_PLUGINS saida.json` usando a variável `VAZAO_CATALOG_KEY`. A chave pública exibida vai para `plugin_public_key`; o JSON assinado deve ser servido em `plugin_feed`.
+Para publicar um catálogo assinado, gere uma chave com `jd-port catalog-key`, guarde a semente exibida e assine os módulos JavaScript com `jd-port catalog REVISAO PASTA_DE_PLUGINS saida.json` usando a variável `RIVERHAUL_CATALOG_KEY`. A chave pública exibida vai para `plugin_public_key`; o JSON assinado deve ser servido em `plugin_feed`.
 
 ## Pendências do roadmap
 

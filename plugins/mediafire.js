@@ -4,7 +4,7 @@ export const manifest = {
   id: "mediafire",
   name: "MediaFire",
   version: "1.0.0",
-  author: "Vazão",
+  author: "Riverhaul",
   domains: ["mediafire.com"],
   patterns: [
     "https?://(www\\.)?mediafire\\.com/(file|file_premium|download|view)/[A-Za-z0-9]+",

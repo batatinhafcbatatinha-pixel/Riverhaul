@@ -6,7 +6,7 @@ export const manifest = {
   id: "erome",
   name: "Erome",
   version: "1.0.0",
-  author: "Vazão",
+  author: "Riverhaul",
   domains: ["erome.com"],
   patterns: ["https?://[a-z]+\\d*\\.erome\\.com/.+\\.(mp4|m4v|webm|jpe?g|png|gif|webp)(\\?.*)?$"],
   listPatterns: [

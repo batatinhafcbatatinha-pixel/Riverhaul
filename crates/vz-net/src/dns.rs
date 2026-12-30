@@ -260,9 +260,9 @@ mod tests {
     async fn dns_live() {
         let ips = doh("archive.org").await.unwrap();
         assert!(!ips.is_empty());
-        assert!(doh("nao-existe-vazao-teste.invalid").await.is_err());
+        assert!(doh("nao-existe-riverhaul-teste.invalid").await.is_err());
         // Domínio que alguns provedores escondem: com a reserva, conecta.
-        if let Ok(host) = std::env::var("VAZAO_DNS_BLOCKED") {
+        if let Ok(host) = std::env::var("RIVERHAUL_DNS_BLOCKED") {
             let c = reqwest::Client::builder()
                 .dns_resolver(Resolver::new().shared())
                 .build()

@@ -10,7 +10,7 @@ export const manifest = {
   id: "reddit",
   name: "Reddit",
   version: "1.0.0",
-  author: "Vazão",
+  author: "Riverhaul",
   domains: ["reddit.com", "redd.it"],
   patterns: [],
   // Sem "#": é assim que o vídeo achado aqui volta para o yt-dlp.

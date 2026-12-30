@@ -7,7 +7,7 @@ export const manifest = {
   id: "pixhost",
   name: "Pixhost",
   version: "1.0.0",
-  author: "Vazão",
+  author: "Riverhaul",
   domains: ["pixhost.to", "pixhost.org"],
   patterns: [`${HOST}/show/\\d+/[^/?#]+`, "https?://t\\d+\\.pixhost\\.to/thumbs/\\d+/[^/?#]+"],
   listPatterns: [`${HOST}/gallery/[A-Za-z0-9]+`],

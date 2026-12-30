@@ -6,7 +6,7 @@ export const manifest = {
   id: "sendvid",
   name: "Sendvid",
   version: "1.0.0",
-  author: "Vazão",
+  author: "Riverhaul",
   domains: ["sendvid.com"],
   patterns: ["https?://(?:www\\.)?sendvid\\.com/(?:embed/)?[a-z0-9]{5,}"],
   maxConnections: { free: 4 },

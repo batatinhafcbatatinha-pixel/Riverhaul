@@ -5,7 +5,7 @@ export const manifest = {
   id: "wetransfer",
   name: "WeTransfer",
   version: "1.0.0",
-  author: "Vazão",
+  author: "Riverhaul",
   domains: ["wetransfer.com", "we.tl"],
   patterns: [
     "https?://(www\\.)?wetransfer\\.com/downloads/[0-9a-f]+/([0-9a-f]+/)?[0-9a-f]+",

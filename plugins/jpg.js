@@ -13,7 +13,7 @@ export const manifest = {
   id: "jpg",
   name: "JPG",
   version: "1.0.0",
-  author: "Vazão",
+  author: "Riverhaul",
   domains: [
     "jpg7.cr", "jpg6.su", "jpg5.su", "jpg4.su", "jpg3.su", "jpg2.su", "jpg1.su",
     "jpg.church", "jpg.fishing", "jpg.fish", "jpg.pet", "jpeg.pet", "selti-delivery.ru",

@@ -8,7 +8,7 @@ export const manifest = {
   id: "spankbang",
   name: "SpankBang",
   version: "1.0.0",
-  author: "Vazão",
+  author: "Riverhaul",
   domains: ["spankbang.com"],
   patterns: ["https?://(?:[\\w-]+\\.)?spankbang\\.com/[0-9a-z]+/(?:video|play|embed)\\b"],
   maxConnections: { free: 4 },

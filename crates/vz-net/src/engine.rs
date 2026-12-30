@@ -268,7 +268,7 @@ impl Downloader {
 
     pub fn with_options(global: Arc<RateLimiter>, opts: Options) -> Self {
         let client = reqwest::Client::builder()
-            .user_agent(concat!("Vazao/", env!("CARGO_PKG_VERSION")))
+            .user_agent(concat!("Riverhaul/", env!("CARGO_PKG_VERSION")))
             .connect_timeout(Duration::from_secs(15))
             .read_timeout(Duration::from_secs(30))
             .pool_max_idle_per_host(32)

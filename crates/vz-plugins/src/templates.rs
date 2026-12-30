@@ -44,7 +44,7 @@ fn templates() -> Vec<Rewrite> {
             let host = regex::escape(domain);
             let pattern = format!(r"https?://(?:www\.)?{host}/{pattern}(?:[?#].*)?$");
             let raw = serde_json::json!({
-                "id":id,"name":name,"version":"1.0.0","author":"Vazão",
+                "id":id,"name":name,"version":"1.0.0","author":"Riverhaul",
                 "domains":[domain],"patterns":[pattern]
             });
             let manifest = Manifest::from_json(&raw.to_string()).unwrap();

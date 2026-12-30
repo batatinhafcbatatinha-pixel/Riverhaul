@@ -1,6 +1,6 @@
 // AkiraBox (akirabox.to / akirabox.com): /<id>/file.
 // O download sai de POST /api/files/<id>/download, como o site faz. Se o
-// site pedir o Turnstile, o Vazão resolve (navegador interno fora da tela,
+// site pedir o Turnstile, o Riverhaul resolve (navegador interno fora da tela,
 // serviço do usuário ou, por último, a janela manual) e repete com o token.
 
 const HOST = "https?://(?:www\\.)?akirabox\\.(?:to|com)";
@@ -9,7 +9,7 @@ export const manifest = {
   id: "akirabox",
   name: "AkiraBox",
   version: "1.1.0",
-  author: "Vazão",
+  author: "Riverhaul",
   domains: ["akirabox.to", "akirabox.com"],
   patterns: [`${HOST}/[A-Za-z0-9]{8,}(/file)?/?(?:[?#].*)?$`],
   maxConnections: { free: 1 },

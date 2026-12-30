@@ -510,7 +510,7 @@ fn wetransfer_short_link_and_api() {
         .contains(&("x-csrf-token".into(), "tok".into())));
 }
 
-/// Contra os sites de verdade. `VAZAO_LIVE_<PLUGIN>=<url pública>` e
+/// Contra os sites de verdade. `RIVERHAUL_LIVE_<PLUGIN>=<url pública>` e
 /// `cargo test -p vz-plugins live -- --ignored --nocapture`.
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "usa a internet e links públicos informados por variável de ambiente"]
@@ -532,7 +532,7 @@ async fn live() {
     let mut checked = 0;
     for info in registry.list() {
         let id = info.id.to_ascii_uppercase();
-        let Ok(url) = std::env::var(format!("VAZAO_LIVE_{id}")) else {
+        let Ok(url) = std::env::var(format!("RIVERHAUL_LIVE_{id}")) else {
             continue;
         };
         let p = registry.find(&url).expect("URL sem plugin");
@@ -543,7 +543,7 @@ async fn live() {
                 Ok(items) => items,
                 Err(e) => panic!("{id}: falha ao ler a lista: {e:?}"),
             };
-            if std::env::var_os("VAZAO_LIVE_DEBUG").is_some() {
+            if std::env::var_os("RIVERHAUL_LIVE_DEBUG").is_some() {
                 println!("{id}: {items:#?}");
             }
             assert!(!items.is_empty(), "{id}: lista inválida");
@@ -559,7 +559,7 @@ async fn live() {
                 Ok(r) => r,
                 Err(e) => panic!("{id}: falha ao resolver: {e:?}"),
             };
-            if std::env::var_os("VAZAO_LIVE_DEBUG").is_some() {
+            if std::env::var_os("RIVERHAUL_LIVE_DEBUG").is_some() {
                 println!("{id}: {resolved:#?}");
             }
             assert!(
@@ -592,7 +592,7 @@ async fn live() {
     }
     assert!(
         checked > 0,
-        "Configure pelo menos uma URL pública em VAZAO_LIVE_<ID>"
+        "Configure pelo menos uma URL pública em RIVERHAUL_LIVE_<ID>"
     );
 }
 

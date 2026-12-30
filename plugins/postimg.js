@@ -9,7 +9,7 @@ export const manifest = {
   id: "postimg",
   name: "Postimages",
   version: "1.0.0",
-  author: "Vazão",
+  author: "Riverhaul",
   domains: ["postimg.cc", "postimages.org", "pixxxels.cc", "postimg.org"],
   patterns: [`${HOST}/(?:image/)?[A-Za-z0-9]+/?(?:[?#]|$)`, "https?://i\\.(?:postimg|pixxxels)\\.cc/"],
   listPatterns: [`${HOST}/gallery/[A-Za-z0-9]+`],

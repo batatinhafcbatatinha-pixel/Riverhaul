@@ -9,7 +9,7 @@ export const manifest = {
   id: "gofile",
   name: "GoFile",
   version: "1.0.0",
-  author: "Vazão",
+  author: "Riverhaul",
   domains: ["gofile.io"],
   patterns: ["https?://[a-z0-9-]+\\.gofile\\.io/download/.+"],
   listPatterns: ["https?://(www\\.)?gofile\\.io/d/[A-Za-z0-9-]+"],

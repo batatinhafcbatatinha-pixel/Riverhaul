@@ -2,7 +2,7 @@ use std::{path::Path, time::Duration};
 use vz_engine::Engine;
 async fn cli(dir: &Path, args: &[&str]) -> serde_json::Value {
     let result = tokio::process::Command::new(env!("CARGO_BIN_EXE_vz"))
-        .env("VAZAO_DATA_DIR", dir)
+        .env("RIVERHAUL_DATA_DIR", dir)
         .args(args)
         .output()
         .await
@@ -18,7 +18,7 @@ async fn cli(dir: &Path, args: &[&str]) -> serde_json::Value {
 async fn cli_to_disk() {
     let dir = tempfile::tempdir().unwrap();
     let e = Engine::open(dir.path()).unwrap();
-    let app = axum::Router::new().route("/demo.txt", axum::routing::get(|| async { "Vazão" }));
+    let app = axum::Router::new().route("/demo.txt", axum::routing::get(|| async { "Riverhaul" }));
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("http://{}/demo.txt", listener.local_addr().unwrap());
     let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
@@ -70,7 +70,7 @@ async fn cli_to_disk() {
         .file_path(vz_engine::vz_core::model::LinkId(id))
         .unwrap()
         .unwrap();
-    assert_eq!(std::fs::read_to_string(path).unwrap(), "Vazão");
+    assert_eq!(std::fs::read_to_string(path).unwrap(), "Riverhaul");
     assert_eq!(
         cli(dir.path(), &["stats"]).await["hosts"][0]["completed"],
         1

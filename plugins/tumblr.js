@@ -8,7 +8,7 @@ export const manifest = {
   id: "tumblr",
   name: "Tumblr",
   version: "1.0.0",
-  author: "Vazão",
+  author: "Riverhaul",
   domains: ["tumblr.com"],
   patterns: [],
   listPatterns: [

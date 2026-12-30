@@ -1,6 +1,6 @@
 // Datanodes (XFileSharing). O download gratuito é um POST "download2" que
 // devolve o link (no Location ou em JSON).
-// Se o site pedir o Turnstile ("robot check"), o Vazão resolve (navegador
+// Se o site pedir o Turnstile ("robot check"), o Riverhaul resolve (navegador
 // interno fora da tela, serviço do usuário ou janela manual) e repete o
 // pedido com o token; se o navegador interno pegar o download, usa o link.
 
@@ -8,7 +8,7 @@ export const manifest = {
   id: "datanodes",
   name: "DataNodes",
   version: "1.2.0",
-  author: "Vazão",
+  author: "Riverhaul",
   domains: ["datanodes.to"],
   patterns: ["https?://(www\\.)?datanodes\\.to/[A-Za-z0-9]{8,20}(/[^?#]*)?"],
   maxConnections: { free: 1 },

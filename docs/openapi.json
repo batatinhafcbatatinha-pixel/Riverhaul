@@ -1,7 +1,7 @@
 {
   "openapi": "3.0.3",
   "info": {
-    "title": "Vazão",
+    "title": "Riverhaul",
     "version": "1.0.0"
   },
   "servers": [

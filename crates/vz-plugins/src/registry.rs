@@ -278,7 +278,7 @@ impl Registry {
             .map_err(|e| e.to_string())?;
         let reg = Arc::downgrade(self);
         std::thread::Builder::new()
-            .name("vazao-plugins".into())
+            .name("riverhaul-plugins".into())
             .spawn(move || {
                 // Editores salvam em várias etapas (temporário, renomeia):
                 // junta os eventos de um instante antes de recarregar.

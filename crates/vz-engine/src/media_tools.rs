@@ -128,7 +128,7 @@ async fn runs(program: &std::ffi::OsStr) -> bool {
     )
 }
 
-/// yt-dlp e FFmpeg prontos? (os do Vazão ou os do sistema)
+/// yt-dlp e FFmpeg prontos? (os do Riverhaul ou os do sistema)
 async fn available() -> bool {
     let home = home();
     let ytdlp = home.join("yt-dlp.exe");
@@ -169,7 +169,7 @@ pub async fn update() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let temp = tempfile::tempdir_in(&home)?;
     let client = reqwest::Client::builder()
         .https_only(true)
-        .user_agent("Vazao/0.1")
+        .user_agent("Riverhaul/0.1")
         .timeout(std::time::Duration::from_secs(600))
         .build()?;
     fetch(&client, "yt-dlp/yt-dlp", "yt-dlp.exe", temp.path()).await?;
@@ -187,13 +187,13 @@ pub async fn update() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
 #[cfg(test)]
 mod tests {
     /// Instala de verdade numa pasta de dados separada (rede, ~150 MB):
-    /// `VAZAO_DATA_DIR=<pasta vazia> cargo test -p vz-engine install_live -- --ignored`
+    /// `RIVERHAUL_DATA_DIR=<pasta vazia> cargo test -p vz-engine install_live -- --ignored`
     #[tokio::test]
     #[ignore]
     async fn install_live() {
         assert!(
-            std::env::var_os("VAZAO_DATA_DIR").is_some(),
-            "defina VAZAO_DATA_DIR"
+            std::env::var_os("RIVERHAUL_DATA_DIR").is_some(),
+            "defina RIVERHAUL_DATA_DIR"
         );
         super::update().await.unwrap();
         for exe in ["yt-dlp.exe", "ffmpeg.exe", "ffprobe.exe"] {

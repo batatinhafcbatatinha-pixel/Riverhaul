@@ -2,7 +2,7 @@
 //!
 //! Usa o motor [`ocrs`], que roda inteiramente no processo (sem enviar a
 //! imagem para a internet). Na primeira utilização os dois modelos ONNX são
-//! baixados para a pasta de dados do Vazão e ficam em cache.
+//! baixados para a pasta de dados do Riverhaul e ficam em cache.
 
 use ocrs::{ImageSource, OcrEngine, OcrEngineParams};
 use rten::Model;

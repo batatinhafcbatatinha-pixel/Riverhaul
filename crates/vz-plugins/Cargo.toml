@@ -1,6 +1,6 @@
 [package]
 name = "vz-plugins"
-description = "Plugins de sites do Vazão: manifesto, runtime JavaScript isolado, registro e recarga ao vivo"
+description = "Plugins de sites do Riverhaul: manifesto, runtime JavaScript isolado, registro e recarga ao vivo"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

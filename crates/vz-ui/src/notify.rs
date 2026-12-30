@@ -6,7 +6,7 @@ pub fn show(title: &str, body: &str) {
     // Mostrar pode bloquear um pouco (COM/D-Bus): fica fora do runtime.
     std::thread::spawn(move || {
         let _ = notify_rust::Notification::new()
-            .appname("Vazão")
+            .appname("Riverhaul")
             .summary(&title)
             .body(&body)
             .show();

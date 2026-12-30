@@ -1,13 +1,13 @@
 [package]
 name = "vz-ui"
-description = "Interface desktop do Vazão (Slint)"
+description = "Interface desktop do Riverhaul (Slint)"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
 
 [[bin]]
-name = "vazao"
+name = "riverhaul"
 path = "src/main.rs"
 
 [dependencies]

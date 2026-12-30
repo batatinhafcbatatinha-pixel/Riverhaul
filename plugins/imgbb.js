@@ -9,7 +9,7 @@ export const manifest = {
   id: "imgbb",
   name: "ImgBB",
   version: "1.0.0",
-  author: "Vazão",
+  author: "Riverhaul",
   domains: ["ibb.co", "imgbb.com"],
   patterns: [`${HOST}/[A-Za-z0-9]+/?(?:[?#]|$)`, "https?://i\\.ibb\\.co/"],
   listPatterns: [`${HOST}/album/[A-Za-z0-9]+`],

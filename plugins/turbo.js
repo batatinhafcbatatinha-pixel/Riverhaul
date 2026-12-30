@@ -8,7 +8,7 @@ export const manifest = {
   id: "turbo",
   name: "Turbo",
   version: "1.0.0",
-  author: "Vazão",
+  author: "Riverhaul",
   domains: ["turbo.cr", "turbovid.cr", "turbocdn.st", "saint2.su", "saint2.cr"],
   patterns: [`${HOST}/(v|d|embed)/[^/?#]+`],
   listPatterns: [`${HOST}/a/[^/?#]+`],

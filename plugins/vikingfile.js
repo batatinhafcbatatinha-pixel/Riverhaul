@@ -1,12 +1,12 @@
 // ViKiNG FiLE (vikingfile.com / vik1ngfile.site / vik1ngf1le.online): /f/<hash>.
-// O Turnstile é resolvido pelo Vazão (navegador interno fora da tela,
+// O Turnstile é resolvido pelo Riverhaul (navegador interno fora da tela,
 // serviço do usuário ou, por último, a janela manual).
 
 export const manifest = {
   id: "vikingfile",
   name: "ViKiNG FiLE",
   version: "1.2.0",
-  author: "Vazão",
+  author: "Riverhaul",
   domains: ["vikingfile.com", "vik1ngfile.site", "vik1ngf1le.online"],
   patterns: ["https?://(www\\.)?(vikingfile\\.com|vik1ngfile\\.site|vik1ngf1le\\.online)/f/[A-Za-z0-9_-]+"],
   maxConnections: { free: 1 },

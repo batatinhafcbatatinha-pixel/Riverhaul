@@ -13,7 +13,7 @@
 //!   páginas que usam o token sozinhas assim que ele chega.
 //!
 //! Não há disfarce nem manipulação do desafio: é um navegador comum. Quando
-//! o captcha exige interação, o prazo esgota e o Vazão passa para o próximo
+//! o captcha exige interação, o prazo esgota e o Riverhaul passa para o próximo
 //! resolvedor (serviço do usuário ou janela manual).
 
 use std::sync::mpsc;
@@ -27,7 +27,7 @@ use tao::{
 };
 use wry::{NewWindowResponse, WebContext, WebViewBuilder, WebViewBuilderExtWindows};
 
-/// Roda na página a cada meio segundo e avisa o Vazão pelo canal IPC.
+/// Roda na página a cada meio segundo e avisa o Riverhaul pelo canal IPC.
 /// `__vzLink` é o padrão do link final (modo link) ou `null` (modo token).
 const WATCH: &str = r#"(function () {
   // Diálogos modais travariam a janela invisível.
@@ -84,9 +84,9 @@ fn run(page_url: &str, link: Option<&str>, timeout: Duration) -> Result<String, 
         .build();
     // Janela de verdade (o WebView2 congela janelas ocultas), mas fora da
     // tela, sem barra de tarefas e sem foco.
-    let show = std::env::var_os("VAZAO_SOLVER_VISIBLE").is_some();
+    let show = std::env::var_os("RIVERHAUL_SOLVER_VISIBLE").is_some();
     let mut builder = WindowBuilder::new()
-        .with_title("Vazão • captcha")
+        .with_title("Riverhaul • captcha")
         .with_inner_size(LogicalSize::new(480.0, 640.0))
         .with_focused(false);
     if !show {
@@ -197,13 +197,13 @@ mod tests {
     use vz_engine::vz_plugins::{http::Web, js::Env, storage::Storage, Registry};
 
     /// Abre uma página real com captcha e espera o token (ou o link, com
-    /// `VAZAO_SOLVER_PATTERN`):
-    /// `VAZAO_SOLVER_URL=<página> cargo test -p vz-ui solver_live -- --ignored --nocapture`
+    /// `RIVERHAUL_SOLVER_PATTERN`):
+    /// `RIVERHAUL_SOLVER_URL=<página> cargo test -p vz-ui solver_live -- --ignored --nocapture`
     #[test]
     #[ignore]
     fn solver_live() {
-        let url = std::env::var("VAZAO_SOLVER_URL").expect("defina VAZAO_SOLVER_URL");
-        let pattern = std::env::var("VAZAO_SOLVER_PATTERN").ok();
+        let url = std::env::var("RIVERHAUL_SOLVER_URL").expect("defina RIVERHAUL_SOLVER_URL");
+        let pattern = std::env::var("RIVERHAUL_SOLVER_PATTERN").ok();
         let started = std::time::Instant::now();
         let r = super::solve(&url, pattern.as_deref(), std::time::Duration::from_secs(60));
         println!("{r:?} em {:?}", started.elapsed());
@@ -222,11 +222,11 @@ mod tests {
     }
 
     /// Plugin real + captcha pelo navegador interno, até o primeiro KB:
-    /// `VAZAO_SOLVER_LINK=<link> cargo test -p vz-ui plugin_captcha_live -- --ignored --nocapture`
+    /// `RIVERHAUL_SOLVER_LINK=<link> cargo test -p vz-ui plugin_captcha_live -- --ignored --nocapture`
     #[test]
     #[ignore]
     fn plugin_captcha_live() {
-        let url = std::env::var("VAZAO_SOLVER_LINK").expect("defina VAZAO_SOLVER_LINK");
+        let url = std::env::var("RIVERHAUL_SOLVER_LINK").expect("defina RIVERHAUL_SOLVER_LINK");
         let rt = tokio::runtime::Runtime::new().unwrap();
         let mut env = Env::new(
             std::sync::Arc::new(Web::new(rt.handle().clone())),

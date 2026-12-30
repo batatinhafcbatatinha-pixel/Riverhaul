@@ -7,7 +7,7 @@ export const manifest = {
   id: "filester",
   name: "Filester",
   version: "1.0.0",
-  author: "Vazão",
+  author: "Riverhaul",
   domains: ["filester.me", "filester.gg", "filester.cc"],
   patterns: [`${HOST}/d/[^/?#]+`],
   listPatterns: [`${HOST}/f/[^/?#]+`],

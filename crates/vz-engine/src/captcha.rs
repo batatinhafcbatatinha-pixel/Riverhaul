@@ -55,7 +55,7 @@ impl EngineCaptcha {
         data_dir: &Path,
         rt: tokio::runtime::Handle,
     ) -> Self {
-        let ocr_dir = std::env::var_os("VAZAO_OCR_DIR")
+        let ocr_dir = std::env::var_os("RIVERHAUL_OCR_DIR")
             .map(PathBuf::from)
             .unwrap_or_else(|| data_dir.join("ocr"));
         Self {

@@ -169,7 +169,7 @@ fn generate_key() -> Result<(), Box<dyn Error>> {
     let pair = Ed25519KeyPair::from_seed_unchecked(&seed)
         .map_err(|_| "falha ao derivar a chave Ed25519")?;
     let hex: String = seed.iter().map(|b| format!("{b:02x}")).collect();
-    println!("VAZAO_CATALOG_KEY={hex}");
+    println!("RIVERHAUL_CATALOG_KEY={hex}");
     println!(
         "plugin_public_key={}",
         STANDARD.encode(pair.public_key().as_ref())
@@ -194,8 +194,8 @@ fn main() -> Result<(), Box<dyn Error>> {
         let output = args
             .next()
             .ok_or("jd-port catalog REVISAO PASTA_DE_PLUGINS SAIDA")?;
-        let key = std::env::var("VAZAO_CATALOG_KEY")
-            .map_err(|_| "defina VAZAO_CATALOG_KEY (semente Ed25519 de 32 bytes)")?;
+        let key = std::env::var("RIVERHAUL_CATALOG_KEY")
+            .map_err(|_| "defina RIVERHAUL_CATALOG_KEY (semente Ed25519 de 32 bytes)")?;
         let seed = parse_seed(&key)?;
         return sign_catalog(Path::new(&dir), revision, Path::new(&output), &seed);
     }

@@ -1,4 +1,4 @@
-//! Fachada do Vazão.
+//! Fachada do Riverhaul.
 //!
 //! [`Engine`] é a única porta de entrada para UI, API e CLI: recebe comandos
 //! (adicionar, iniciar, pausar, reordenar…), agenda os downloads respeitando
@@ -342,7 +342,7 @@ impl Engine {
     }
 
     /// Domínio em que a conta de `host` é guardada, se algum plugin ou o
-    /// yt-dlp souber usá-la. `None`: o Vazão não conhece o site.
+    /// yt-dlp souber usá-la. `None`: o Riverhaul não conhece o site.
     pub fn account_domain(&self, host: &str) -> Option<String> {
         let host = host.trim().trim_start_matches("www.").to_ascii_lowercase();
         if self.plugins().0.iter().any(|p| p.domains.contains(&host)) {
@@ -433,7 +433,7 @@ impl Engine {
     pub fn open(dir: &Path) -> Result<Self> {
         let cfg_path = dir.join("config.toml");
         let cfg = Config::load(&cfg_path)?;
-        let db = Db::open(&dir.join("vazao.db"))?;
+        let db = Db::open(&vz_core::db_path(dir))?;
         let e = Self::build(cfg, Some(cfg_path), db);
         if let Err(err) = e.enable_plugins(&dir.join("plugins"), Some(dir.join("plugin-data"))) {
             log::error(format!("plugins desativados: {err}"));

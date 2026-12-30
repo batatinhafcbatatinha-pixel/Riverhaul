@@ -1,6 +1,6 @@
 [package]
 name = "vz-net"
-description = "Motor de download do Vazão: multi-segmento, retomada e limite de velocidade"
+description = "Motor de download do Riverhaul: multi-segmento, retomada e limite de velocidade"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

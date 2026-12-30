@@ -10,7 +10,7 @@ export const manifest = {
   id: "internetarchive",
   name: "Internet Archive",
   version: "1.0.0",
-  author: "Vazão",
+  author: "Riverhaul",
   domains: ["archive.org"],
   patterns: ["https?://(www\\.)?archive\\.org/(download|details)/[^/?#]+/[^?#]+"],
   listPatterns: ["https?://(www\\.)?archive\\.org/(details|download)/[^/?#]+/?(\\?.*|#.*)?$"],

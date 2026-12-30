@@ -77,7 +77,7 @@ fn desktop_pages() {
                 renderer.render(pixels.make_mut_slice(), w as usize);
             }));
             assert!(pixels.as_slice().windows(2).any(|p| p[0] != p[1]));
-            if let Some(dir) = std::env::var_os("VAZAO_TEST_RENDER") {
+            if let Some(dir) = std::env::var_os("RIVERHAUL_TEST_RENDER") {
                 let path = Path::new(&dir).join(format!("page-{page}-{w}.png"));
                 let mut encoder = png::Encoder::new(std::fs::File::create(path).unwrap(), w, h);
                 encoder.set_color(png::ColorType::Rgb);

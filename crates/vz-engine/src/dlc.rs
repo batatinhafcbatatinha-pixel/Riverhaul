@@ -53,9 +53,10 @@ impl DlcContent {
     }
 }
 
-/// Lê um `.dlc` usando o serviço público padrão (ou `VAZAO_DLC_SERVICE`).
+/// Lê um `.dlc` usando o serviço público padrão (ou `RIVERHAUL_DLC_SERVICE`).
 pub async fn import(data: &[u8]) -> Result<DlcContent, DlcError> {
-    let endpoint = std::env::var("VAZAO_DLC_SERVICE").unwrap_or_else(|_| DEFAULT_SERVICE.into());
+    let endpoint =
+        std::env::var("RIVERHAUL_DLC_SERVICE").unwrap_or_else(|_| DEFAULT_SERVICE.into());
     import_with(data, &endpoint).await
 }
 

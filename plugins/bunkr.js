@@ -13,7 +13,7 @@ export const manifest = {
   id: "bunkr",
   name: "Bunkr",
   version: "1.0.0",
-  author: "Vazão",
+  author: "Riverhaul",
   domains: ["bunkr.cr", "bunkr.si", "bunkr.pk", "bunkr.ph", "bunkr.ru", "bunkrr.su", "bunkr.fi", "bunkr.ws", "cdn.cr"],
   patterns: [`${HOST}/[fvid]/[^/?#]+`],
   listPatterns: [`${HOST}/a/[^/?#]+`],

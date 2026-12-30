@@ -1,4 +1,4 @@
-//! Registro em arquivo (`logs/vazao.log`), com rotação por tamanho.
+//! Registro em arquivo (`logs/riverhaul.log`), com rotação por tamanho.
 //!
 //! Serve para descobrir depois por que um download falhou. Links entram sem
 //! usuário, `?consulta` nem `#fragmento`: é ali que ficam tokens e as chaves
@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 
 const MAX_BYTES: u64 = 1024 * 1024;
-/// Arquivos antigos guardados: `vazao.1.log` (mais novo) a `vazao.4.log`.
+/// Arquivos antigos guardados: `riverhaul.1.log` (mais novo) a `riverhaul.4.log`.
 const KEEP: usize = 4;
 
 pub struct Logger {
@@ -28,8 +28,8 @@ impl Logger {
 
     fn file(&self, n: usize) -> PathBuf {
         self.dir.join(match n {
-            0 => "vazao.log".to_string(),
-            n => format!("vazao.{n}.log"),
+            0 => "riverhaul.log".to_string(),
+            n => format!("riverhaul.{n}.log"),
         })
     }
 

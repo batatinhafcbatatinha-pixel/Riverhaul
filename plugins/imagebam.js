@@ -11,7 +11,7 @@ export const manifest = {
   id: "imagebam",
   name: "ImageBam",
   version: "1.0.0",
-  author: "Vazão",
+  author: "Riverhaul",
   domains: ["imagebam.com"],
   patterns: [`${HOST}/(?:image/[0-9a-f]+|view/M[A-Za-z0-9]+)`, CDN],
   listPatterns: [`${HOST}/(?:gallery/[A-Za-z0-9]+|view/G[A-Za-z0-9]+)`],

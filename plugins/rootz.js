@@ -9,7 +9,7 @@ export const manifest = {
   id: "rootz",
   name: "Rootz",
   version: "1.0.0",
-  author: "Vazão",
+  author: "Riverhaul",
   domains: ["rootz.so"],
   patterns: [`${HOST}/(d|download|file)/[A-Za-z0-9_-]+`],
   listPatterns: [`${HOST}/folder/[A-Za-z0-9_-]+`],

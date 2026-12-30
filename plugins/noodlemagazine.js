@@ -8,7 +8,7 @@ export const manifest = {
   id: "noodlemagazine",
   name: "Noodlemagazine",
   version: "1.0.0",
-  author: "Vazão",
+  author: "Riverhaul",
   domains: ["noodlemagazine.com", "nmcorp.video", "pvvstream.pro"],
   patterns: ["https?://(?:[\\w-]+\\.)?noodlemagazine\\.com/watch/-?\\d+_\\d+"],
   maxConnections: { free: 8 },

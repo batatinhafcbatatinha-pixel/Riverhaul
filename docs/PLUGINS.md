@@ -1,6 +1,6 @@
 # Como criar um plugin
 
-Um plugin ensina o Vazão a baixar de um site: recebe o link que você colou
+Um plugin ensina o Riverhaul a baixar de um site: recebe o link que você colou
 (`https://site.com/f/abc`) e devolve o endereço que realmente baixa o arquivo.
 Plugins de pasta, galeria ou álbum também podem transformar um link em vários.
 
@@ -11,9 +11,9 @@ programa: salve o arquivo e ele passa a valer na hora.
 
 | Sistema | Pasta |
 |---|---|
-| Windows | `%APPDATA%\Vazao\plugins\` |
-| Linux | `~/.config/Vazao/plugins/` |
-| macOS | `~/Library/Application Support/Vazao/plugins/` |
+| Windows | `%APPDATA%\Riverhaul\plugins\` |
+| Linux | `~/.config/Riverhaul/plugins/` |
+| macOS | `~/Library/Application Support/Riverhaul/plugins/` |
 
 O botão **Plugins → Abrir pasta de plugins** abre a pasta certa.
 Cada plugin é um arquivo `.js`. Um plugin da pasta com o mesmo `id` de um
@@ -157,7 +157,7 @@ ctx.url.query(url)                   // { chave: valor }
 ctx.url.host(url)                    // "site.com"
 ctx.base64.decode(s); ctx.base64.encode(s);
 ctx.storage.get("token"); ctx.storage.set("token", valor); ctx.storage.remove("token");
-ctx.log("mensagem", objeto);         // aparece no terminal e em logs/vazao.log
+ctx.log("mensagem", objeto);         // aparece no terminal e em logs/riverhaul.log
 ctx.wait(30);                        // espera do site ("aguarde 30 segundos"), até 600 s
 ctx.offline("removido pelo dono");   // encerra: "arquivo indisponível: removido pelo dono"
 ```
@@ -186,7 +186,7 @@ quem você confia: um plugin vê os links que passam por ele.
 1. Salve o arquivo na pasta de plugins e veja o aviso de carregado ou de erro.
 2. Cole um link do site. Se o manifesto reconhece a URL, a captura da área de
    transferência também passa a pegar links do site.
-3. Use `ctx.log(…)` e veja as mensagens em `logs/vazao.log`, na pasta de dados (**Configurações → Registro de atividade**).
+3. Use `ctx.log(…)` e veja as mensagens em `logs/riverhaul.log`, na pasta de dados (**Configurações → Registro de atividade**).
 
 Os plugins embutidos (`plugins/` no repositório) são bons exemplos:
 `dropbox.js` (só reescreve a URL), `pixeldrain.js` (API JSON, hash e listas),
@@ -216,7 +216,7 @@ Quando o serviço limita a transferência, `ctx.retryLater(segundos, motivo)`
 em `resolve` coloca o link em espera e agenda uma nova tentativa.
 
 Quando o site só oferece o vídeo em streaming (HLS/DASH), `ctx.useYtdlp(motivo)`
-encerra o `resolve` e o Vazão baixa a URL original pelo yt-dlp (instalado sozinho
+encerra o `resolve` e o Riverhaul baixa a URL original pelo yt-dlp (instalado sozinho
 no primeiro uso, junto com o FFmpeg).
 
 ## Catálogo assinado
@@ -229,14 +229,14 @@ O servidor entrega um JSON com os campos `payload` e `signature` em Base64. Assi
 {"revision":1,"plugins":[]}
 ```
 
-O limite do envelope é 8 MiB, com até 500 módulos e IDs distintos. A revisão é inteira, positiva e crescente. O Vazão confere a assinatura antes de compilar os módulos. Se algum falhar ou se a revisão regredir, o conjunto ativo é preservado. O cache `plugins.signed.json` é validado em cada inicialização. Arquivos locais habilitados têm precedência sobre o catálogo e o catálogo tem precedência sobre os embutidos.
+O limite do envelope é 8 MiB, com até 500 módulos e IDs distintos. A revisão é inteira, positiva e crescente. O Riverhaul confere a assinatura antes de compilar os módulos. Se algum falhar ou se a revisão regredir, o conjunto ativo é preservado. O cache `plugins.signed.json` é validado em cada inicialização. Arquivos locais habilitados têm precedência sobre o catálogo e o catálogo tem precedência sobre os embutidos.
 
 O utilitário `jd-port` gera a chave e monta o envelope:
 
 ```powershell
 target\debug\jd-port.exe catalog-key
-# guarde VAZAO_CATALOG_KEY e copie plugin_public_key para config.toml
-$env:VAZAO_CATALOG_KEY = "<semente de 32 bytes em hexadecimal ou Base64>"
+# guarde RIVERHAUL_CATALOG_KEY e copie plugin_public_key para config.toml
+$env:RIVERHAUL_CATALOG_KEY = "<semente de 32 bytes em hexadecimal ou Base64>"
 target\debug\jd-port.exe catalog 1 .\plugins .\catalogo.json
 ```
 
@@ -248,7 +248,7 @@ Os módulos `.js` da pasta entram em ordem de nome no vetor `plugins`. Sirva o J
 
 ### `account(link, ctx)`: situação da conta
 
-Opcional. Quando existe, o Vazão consulta o site ao salvar ou entrar numa conta, ao abrir o cofre, pelo botão **Conferir nos sites** e a cada 6 horas. `link.url` é `https://<domínio>/` e `link.host` é o domínio da conta; a sessão do cofre já vai nos cookies, mesmo que a validade digitada tenha passado (quem decide é o site). A função só roda em plugins embutidos e com uma conta salva para o domínio.
+Opcional. Quando existe, o Riverhaul consulta o site ao salvar ou entrar numa conta, ao abrir o cofre, pelo botão **Conferir nos sites** e a cada 6 horas. `link.url` é `https://<domínio>/` e `link.host` é o domínio da conta; a sessão do cofre já vai nos cookies, mesmo que a validade digitada tenha passado (quem decide é o site). A função só roda em plugins embutidos e com uma conta salva para o domínio.
 
 ```js
 export async function account(link, ctx) {
@@ -283,7 +283,7 @@ Formatos aceitos: `image` (`image` em Base64 ou data URL; opcionais `case_sensit
 
 ### Navegador interno
 
-Captchas de site (Turnstile, reCAPTCHA, hCaptcha) são abertos num WebView2 numa janela fora da tela, sem nada aparecer para o usuário. O próprio widget roda como num navegador comum; na maioria das vezes o Turnstile passa sem clique. Se o widget pedir interação, o prazo de 60 s esgota e o Vazão passa para o serviço externo ou para a janela manual. Uma janela abre por vez. O usuário pode desligar isso em Configurações → CAPTCHA.
+Captchas de site (Turnstile, reCAPTCHA, hCaptcha) são abertos num WebView2 numa janela fora da tela, sem nada aparecer para o usuário. O próprio widget roda como num navegador comum; na maioria das vezes o Turnstile passa sem clique. Se o widget pedir interação, o prazo de 60 s esgota e o Riverhaul passa para o serviço externo ou para a janela manual. Uma janela abre por vez. O usuário pode desligar isso em Configurações → CAPTCHA.
 
 O token vale uma vez só. Se a própria página usa o token assim que ele chega (um `callback` que já pede o link), informe em `link` uma expressão regular do link final. Nesse modo o navegador deixa o site seguir o próprio fluxo e devolve, em vez do token, um objeto `{ url, headers }`: o primeiro link da página que casar (ou o download que a página iniciar), com o user-agent e os cookies da sessão do navegador. Os serviços externos continuam devolvendo o token, então trate os dois casos:
 

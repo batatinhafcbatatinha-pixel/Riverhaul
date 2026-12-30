@@ -1,6 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-//! Interface desktop do Vazão.
+//! Interface desktop do Riverhaul.
 //!
 //! O engine roda num runtime tokio em segundo plano; a interface Slint fica
 //! na thread principal e lê o estado a cada 500 ms (barato: SQLite em WAL).
@@ -55,13 +55,13 @@ fn main() {
     let rt = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .worker_threads(4)
-        .thread_name("vazao-io")
+        .thread_name("riverhaul-io")
         .build()
         .expect("runtime tokio");
     let dir = vz_engine::vz_core::data_dir();
     let logs = dir.join("logs");
     log::init(&logs);
-    log::info(concat!("Vazão ", env!("CARGO_PKG_VERSION"), " aberto"));
+    log::info(concat!("Riverhaul ", env!("CARGO_PKG_VERSION"), " aberto"));
     // Sem terminal (versão final), um pânico só aparece aqui.
     let default_hook = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |p| {
@@ -76,7 +76,7 @@ fn main() {
                 log::error(format!("não foi possível abrir os dados: {e}"));
                 rfd::MessageDialog::new()
                     .set_level(rfd::MessageLevel::Error)
-                    .set_title("Vazão")
+                    .set_title("Riverhaul")
                     .set_description(format!(
                         "Não foi possível abrir os dados em {}:\n{e}",
                         dir.display()
@@ -100,7 +100,7 @@ fn main() {
         });
     }
 
-    // `vazao.exe <links…>`: adiciona e inicia (atalhos, "abrir com", scripts).
+    // `riverhaul.exe <links…>`: adiciona e inicia (atalhos, "abrir com", scripts).
     let arg_urls = view::extract_urls(&std::env::args().skip(1).collect::<Vec<_>>().join(" "));
     if !arg_urls.is_empty() {
         if let Err(e) = engine.add_links(&arg_urls, None, true) {
@@ -1790,9 +1790,9 @@ fn refresh(
             .into(),
     );
     let title = if forecast.speed > 0.0 {
-        format!("{} - Vazão", view::speed_text(forecast.speed))
+        format!("{} - Riverhaul", view::speed_text(forecast.speed))
     } else {
-        "Vazão".to_string()
+        "Riverhaul".to_string()
     };
     ui.set_title_text(title.into());
 }

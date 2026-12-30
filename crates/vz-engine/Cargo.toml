@@ -1,6 +1,6 @@
 [package]
 name = "vz-engine"
-description = "Fachada do Vazão: fila, agendador, workers e eventos sobre o motor de download"
+description = "Fachada do Riverhaul: fila, agendador, workers e eventos sobre o motor de download"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

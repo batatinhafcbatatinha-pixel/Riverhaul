@@ -10,7 +10,7 @@ export const manifest = {
   id: "pornhub",
   name: "Pornhub",
   version: "1.0.0",
-  author: "Vazão",
+  author: "Riverhaul",
   domains: ["pornhub.com", "pornhub.org", "pornhub.net"],
   patterns: [`${HOST}/(?:view_video\\.php\\?(?:.*&)?viewkey=|embed/)[0-9a-z]+`],
   maxConnections: { free: 4 },

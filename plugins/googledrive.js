@@ -5,7 +5,7 @@ export const manifest = {
   id: "googledrive",
   name: "Google Drive",
   version: "1.0.0",
-  author: "Vazão",
+  author: "Riverhaul",
   domains: ["drive.google.com", "docs.google.com", "drive.usercontent.google.com"],
   patterns: [
     "https?://drive\\.google\\.com/file/d/[\\w-]+",

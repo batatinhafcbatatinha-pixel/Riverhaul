@@ -1,6 +1,6 @@
 [package]
 name = "vz-guard"
-description = "Segurança do Vazão: hash, Windows Defender, quarentena, espaço em disco, duplicados e lista de bloqueio"
+description = "Segurança do Riverhaul: hash, Windows Defender, quarentena, espaço em disco, duplicados e lista de bloqueio"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

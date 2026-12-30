@@ -3,7 +3,7 @@
 //
 // O MEGA guarda tudo cifrado: a chave vem depois do "#" no link e nunca vai
 // ao servidor. O plugin pede à API o endereço do arquivo cifrado, decifra o
-// nome (AES-CBC) e devolve a chave AES-128-CTR; o Vazão baixa o arquivo
+// nome (AES-CBC) e devolve a chave AES-128-CTR; o Riverhaul baixa o arquivo
 // cifrado (com várias conexões e retomada), decifra no fim e confere o MAC do
 // MEGA, que garante que o arquivo está íntegro.
 
@@ -13,7 +13,7 @@ export const manifest = {
   id: "mega",
   name: "MEGA",
   version: "1.0.0",
-  author: "Vazão",
+  author: "Riverhaul",
   domains: ["mega.nz", "mega.co.nz", "mega.io"],
   patterns: [
     `${HOST}/#F![A-Za-z0-9_-]{8}![A-Za-z0-9_-]{22}[?][A-Za-z0-9_-]{8}$`,

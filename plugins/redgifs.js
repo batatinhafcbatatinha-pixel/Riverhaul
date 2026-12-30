@@ -12,7 +12,7 @@ export const manifest = {
   id: "redgifs",
   name: "RedGifs",
   version: "1.0.0",
-  author: "Vazão",
+  author: "Riverhaul",
   domains: ["redgifs.com"],
   patterns: [`${HOST}/(?:watch|ifr|i)/[A-Za-z0-9]+`],
   listPatterns: [`${HOST}/users/[^/?#]+`],

@@ -661,13 +661,13 @@ mod tests {
         assert!(!is_first_volume("filme.mkv"));
     }
 
-    /// Compactados de verdade: `VAZAO_ARCHIVES=<pasta>`, com nomes começando
+    /// Compactados de verdade: `RIVERHAUL_ARCHIVES=<pasta>`, com nomes começando
     /// por `enc` (com senha) ou `open` (sem). Partes que não são a primeira
     /// são ignoradas.
     #[test]
     #[ignore]
     fn real_archives() {
-        let dir = std::env::var("VAZAO_ARCHIVES").expect("VAZAO_ARCHIVES");
+        let dir = std::env::var("RIVERHAUL_ARCHIVES").expect("RIVERHAUL_ARCHIVES");
         let mut checked = 0;
         for e in std::fs::read_dir(dir).unwrap() {
             let p = e.unwrap().path();

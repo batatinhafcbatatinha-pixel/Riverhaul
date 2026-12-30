@@ -28,7 +28,7 @@ pub fn wire(ui: &AppWindow, engine: &Engine) {
             if let Some(ui) = w.upgrade() {
                 toast(
                     &ui,
-                    "Informe um site que o Vazão conhece, como youtube.com.",
+                    "Informe um site que o Riverhaul conhece, como youtube.com.",
                     true,
                 )
             }
@@ -68,11 +68,11 @@ fn run(engine: &Engine, task: Task) -> Result<Option<&'static str>, Box<dyn std:
     let (url, title) = match &task {
         Task::Login(host, _) => (
             format!("https://{host}/"),
-            format!("Vazão • {host} • Entre na conta e feche esta janela para confirmar"),
+            format!("Riverhaul • {host} • Entre na conta e feche esta janela para confirmar"),
         ),
         Task::Captcha(_, url) => (
             url.replacen("http://", "https://", 1),
-            "Vazão • Resolva o captcha e clique no download".to_string(),
+            "Riverhaul • Resolva o captcha e clique no download".to_string(),
         ),
     };
     if url::Url::parse(&url)?.scheme() != "https" {
@@ -116,7 +116,7 @@ fn run(engine: &Engine, task: Task) -> Result<Option<&'static str>, Box<dyn std:
     });
     let confirm = |message: String| {
         rfd::MessageDialog::new()
-            .set_title("Vazão")
+            .set_title("Riverhaul")
             .set_description(message)
             .set_buttons(rfd::MessageButtons::YesNo)
             .show()
@@ -129,7 +129,7 @@ fn run(engine: &Engine, task: Task) -> Result<Option<&'static str>, Box<dyn std:
                     .host_str()
                     .unwrap_or_default()
                     .to_string();
-                if confirm(format!("Continuar o download de {host} no Vazão?")) {
+                if confirm(format!("Continuar o download de {host} no Riverhaul?")) {
                     engine.resume_captcha(id, &url)?;
                     return Ok(Some("Download retomado"));
                 }

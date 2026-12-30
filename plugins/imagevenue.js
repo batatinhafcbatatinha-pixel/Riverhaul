@@ -7,7 +7,7 @@ export const manifest = {
   id: "imagevenue",
   name: "ImageVenue",
   version: "1.0.0",
-  author: "Vazão",
+  author: "Riverhaul",
   domains: ["imagevenue.com"],
   patterns: [
     "https?://(?:www\\.)?imagevenue\\.com/(?:[A-Z0-9]{8,10}/?(?:[?#]|$)|view/)",

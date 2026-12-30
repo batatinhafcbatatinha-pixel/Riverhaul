@@ -1,6 +1,6 @@
-# Vazão: arquitetura e roadmap
+# Riverhaul: arquitetura e roadmap
 
-> Nome provisório. "Vazão" é a quantidade que passa por um canal, ou seja, a velocidade de download.
+> Nome provisório. "Riverhaul" é a quantidade que passa por um canal, ou seja, a velocidade de download.
 > Este documento define **o que** vamos construir e **como**, antes de escrever código.
 
 ---
@@ -58,7 +58,7 @@ Usamos **C ou Assembly** apenas se o profiling mostrar um gargalo que o Rust nã
 ## 4. Organização do código (workspace Cargo)
 
 ```
-vazao/
+riverhaul/
 ├─ crates/
 │  ├─ vz-core/        # tipos, fila, agendador, eventos, configuração, banco
 │  ├─ vz-net/         # motor de download (segmentos, limite de velocidade, retomada)
@@ -355,8 +355,8 @@ Na prática, o que denuncia é o *visual padrão de template*. Regras:
 
 ## 17. Persistência
 
-- `%APPDATA%\Vazao\`:
-  - `vazao.db` (SQLite WAL);
+- `%APPDATA%\Riverhaul\`:
+  - `riverhaul.db` (SQLite WAL);
   - `vault.bin`;
   - `config.toml`;
   - `plugins/` (usuário);
@@ -376,7 +376,7 @@ Na prática, o que denuncia é o *visual padrão de template*. Regras:
 
 | Meta | Alvo |
 |---|---|
-| Vazão | Saturar 1 Gbps num único arquivo (servidor permitindo) |
+| Riverhaul | Saturar 1 Gbps num único arquivo (servidor permitindo) |
 | CPU baixando a 1 Gbps | < 10% num processador moderno |
 | RAM ociosa | < 120 MB |
 | Abertura | < 1 s até a lista aparecer |
@@ -413,7 +413,7 @@ Os critérios abaixo são metas. O [guia de uso e validação](USO.md) descreve 
 | **6. Contas e captcha** | Cofre, login por WebView, janela de captcha, serviços de captcha | Conta premium usada automaticamente | Feito; consulta da conta no site existe para o Pixeldrain |
 | **7. Extração** | 7z, senhas, workers fixos e automáticos | Pacote RAR multiparte extraído sozinho | Feito, com admissão por CPU, RAM e disco |
 | **8. Vídeo** | yt-dlp, diálogo de formato, predefinições | Escolha de 1080p + legenda funcionando | Feito |
-| **9. API** | REST, WebSocket, Click'n'Load, CLI, OpenAPI | Extensão de navegador do JD envia links para o Vazão | Feito |
+| **9. API** | REST, WebSocket, Click'n'Load, CLI, OpenAPI | Extensão de navegador do JD envia links para o Riverhaul | Feito |
 | **10. Busca e estatísticas** | FTS5, telas de estatísticas | — | Feito |
 | **11. Mobile** | App leve usando a API remota | — | Página servida pelo desktop; falta validar em aparelhos |
 
@@ -424,5 +424,5 @@ Os critérios abaixo são metas. O [guia de uso e validação](USO.md) descreve 
 - **Volume do porte**: o JD tem milhares de plugins, e muitos sites já morreram. A estratégia "templates primeiro + popularidade" deixa o esforço viável, mas o catálogo completo não sai no começo.
 - **Sites mudam**: os plugins quebram com frequência. Os testes periódicos e a recarga ao vivo existem para isso.
 - **Termos de uso**: alguns hosts proíbem downloaders. Os plugins só usam o que o usuário teria acesso pelo navegador.
-- **Nome definitivo**: "Vazão" é provisório. Antes de publicar, verificar se o nome está livre (marca, domínio, GitHub).
+- **Nome definitivo**: "Riverhaul" é provisório. Antes de publicar, verificar se o nome está livre (marca, domínio, GitHub).
 - **Multiplataforma**: Defender e DPAPI são do Windows. No Linux e no macOS, entram ClamAV (opcional) e o keyring do sistema.

@@ -11,7 +11,7 @@ export const manifest = {
   id: "pixeldrain",
   name: "Pixeldrain",
   version: "1.2.0",
-  author: "Vazão",
+  author: "Riverhaul",
   domains: ["pixeldrain.com", "pixeldra.in", "pixeldrain.net", "pixeldrain.dev"],
   patterns: [
     "https?://(www\\.)?(pixeldrain\\.(com|net|dev)|pixeldra\\.in)/(u|api/file)/[A-Za-z0-9]+",

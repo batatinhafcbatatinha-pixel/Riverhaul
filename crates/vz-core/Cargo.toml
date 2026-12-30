@@ -1,6 +1,6 @@
 [package]
 name = "vz-core"
-description = "Núcleo do Vazão: modelo, fila, estimativas, configuração, banco e eventos"
+description = "Núcleo do Riverhaul: modelo, fila, estimativas, configuração, banco e eventos"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

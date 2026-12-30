@@ -13,7 +13,7 @@ export const manifest = {
   id: "1fichier",
   name: "1fichier",
   version: "1.0.0",
-  author: "Vazão",
+  author: "Riverhaul",
   domains: DOMAINS,
   patterns: [`${HOST}/\\?[a-z0-9]{5,}`, "https?://[a-z0-9]+\\.1fichier\\.com/?(?:$|[?#])"],
   listPatterns: [`${HOST}/dir/[A-Za-z0-9]+`],

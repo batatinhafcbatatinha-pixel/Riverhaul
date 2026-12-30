@@ -7,7 +7,7 @@ export const manifest = {
   id: "cyberfile",
   name: "CyberFile",
   version: "1.0.0",
-  author: "Vazão",
+  author: "Riverhaul",
   domains: ["cyberfile.me", "cyberfile.su"],
   patterns: [`${HOST}/[A-Za-z0-9]{3,8}/?(?:[?#].*)?$`],
   listPatterns: [`${HOST}/(folder|shared)/[^?#]+`],

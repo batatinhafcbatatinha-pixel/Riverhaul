@@ -89,6 +89,29 @@ async fn plain(State(s): State<Arc<Srv>>) -> Response {
         .unwrap()
 }
 
+/// Como o GitHub: se o cliente aceita gzip, tamanho e trechos são os do
+/// arquivo compactado (aqui, a primeira metade faz esse papel).
+async fn negotiated(State(s): State<Arc<Srv>>, h: HeaderMap) -> Response {
+    let all = s.data.lock().unwrap().0.clone();
+    let gzip = h
+        .get(header::ACCEPT_ENCODING)
+        .is_none_or(|v| v.to_str().unwrap().contains("gzip"));
+    let data = if gzip {
+        all.slice(..all.len() / 2)
+    } else {
+        all
+    };
+    let (a, b) = parse_range(&h, data.len()).unwrap();
+    Response::builder()
+        .status(StatusCode::PARTIAL_CONTENT)
+        .header(
+            header::CONTENT_RANGE,
+            format!("bytes {a}-{b}/{}", data.len()),
+        )
+        .body(Body::from(data.slice(a..=b)))
+        .unwrap()
+}
+
 async fn server(data: Vec<u8>) -> (String, Arc<Srv>) {
     let s = Arc::new(Srv {
         data: Mutex::new((data.into(), "\"v1\"".into())),
@@ -98,6 +121,7 @@ async fn server(data: Vec<u8>) -> (String, Arc<Srv>) {
     let app = Router::new()
         .route("/f", get(ranged))
         .route("/plain", get(plain))
+        .route("/negotiated", get(negotiated))
         .route("/missing", get(|| async { StatusCode::NOT_FOUND }))
         .with_state(s.clone());
     let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -172,6 +196,21 @@ async fn server_without_range_uses_single_stream() {
     assert!(!p.resumable());
     assert_eq!(std::fs::read(&dest).unwrap(), data);
     no_leftovers(&dest);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn asks_for_the_uncompressed_file() {
+    let data = bytes(3304, 9);
+    let (base, _) = server(data.clone()).await;
+    let dir = tempfile::tempdir().unwrap();
+    let dest = dir.path().join("README.md");
+    let mut task = Task::new(format!("{base}/negotiated"), &dest);
+    // Cabeçalho herdado do navegador não pode religar a compactação.
+    task.headers = vec![("Accept-Encoding".into(), "gzip, br".into())];
+    dl().download(&task, &Arc::new(Progress::default()), &Control::new())
+        .await
+        .unwrap();
+    assert_eq!(std::fs::read(&dest).unwrap(), data);
 }
 
 async fn pause_midway(base: &str, dest: &std::path::Path, total: u64) -> u64 {

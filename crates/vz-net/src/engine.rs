@@ -6,7 +6,8 @@ use crate::limiter::RateLimiter;
 use crate::segments::{Seg, Table};
 use futures_util::StreamExt;
 use reqwest::header::{
-    HeaderMap, HeaderName, HeaderValue, CONTENT_RANGE, ETAG, IF_RANGE, LAST_MODIFIED, RANGE,
+    HeaderMap, HeaderName, HeaderValue, ACCEPT_ENCODING, CONTENT_RANGE, ETAG, IF_RANGE,
+    LAST_MODIFIED, RANGE,
 };
 use reqwest::{Response, StatusCode};
 use serde::{Deserialize, Serialize};
@@ -271,6 +272,12 @@ impl Downloader {
             .connect_timeout(Duration::from_secs(15))
             .read_timeout(Duration::from_secs(30))
             .pool_max_idle_per_host(32)
+            // Outro crate liga gzip/brotli no reqwest. Aqui o corpo precisa ser o
+            // arquivo como está: descompactado, ele não bate com o Content-Range.
+            .no_gzip()
+            .no_brotli()
+            .no_deflate()
+            .no_zstd()
             .dns_resolver(crate::dns::Resolver::new().shared())
             .build()
             .expect("cliente HTTP");
@@ -804,6 +811,9 @@ fn header_map(h: &[(String, String)]) -> Result<HeaderMap, NetError> {
             .map_err(|_| NetError::Protocol(format!("valor inválido no cabeçalho {k}")))?;
         m.append(k, v);
     }
+    // Vale também sobre o que veio do navegador ou do plugin: compactado, o
+    // servidor informa o tamanho comprimido e o arquivo sairia cortado.
+    m.insert(ACCEPT_ENCODING, HeaderValue::from_static("identity"));
     Ok(m)
 }
 

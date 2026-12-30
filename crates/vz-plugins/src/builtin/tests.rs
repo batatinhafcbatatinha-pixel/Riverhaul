@@ -94,7 +94,8 @@ fn reddit_gallery_photo_and_video() {
                 200,
                 r#"<a id="embed-title">Um vídeo</a><x data="https://v.redd.it/zzz">"#,
             )
-            .page(&embed("txt1"), 200, r#"<a id="embed-title">Só texto</a>"#),
+            .page(&embed("txt1"), 200, r#"<a id="embed-title">Só texto</a>"#)
+            .page(&embed("ruim"), 200, "<html></html>"),
     );
     let items = p
         .expand_blocking(&link("https://www.reddit.com/gallery/gal1"))
@@ -120,7 +121,10 @@ fn reddit_gallery_photo_and_video() {
         .unwrap();
     assert_eq!(video[0].url, "https://www.reddit.com/comments/vid1#video");
     assert!(!p.accepts(&video[0].url));
-    assert!(p.expand_blocking(&link("https://redd.it/txt1")).is_err());
+    let error = |url: &str| p.expand_blocking(&link(url)).unwrap_err().to_string();
+    assert!(error("https://redd.it/txt1").contains("não achei foto"));
+    // Página sem o post: a culpa não é do link.
+    assert!(error("https://redd.it/ruim").contains("tente de novo"));
 }
 
 #[test]

@@ -9,7 +9,7 @@ const HOST = "https?://(?:(?:www|old|new|np|sh|m)\\.)?reddit\\.com";
 export const manifest = {
   id: "reddit",
   name: "Reddit",
-  version: "1.0.0",
+  version: "1.0.1",
   author: "Riverhaul",
   domains: ["reddit.com", "redd.it"],
   patterns: [],
@@ -72,10 +72,15 @@ function fromJson(ctx, id) {
 
 function fromEmbed(ctx, id) {
   // O nome da comunidade não importa: o Reddit acha o post pelo ID.
-  const r = ctx.http.get(`https://embed.reddit.com/r/reddit/comments/${id}/?embed=true`);
-  if (r.status === 404) ctx.offline("post removido");
-  if (!r.ok) throw new Error("o Reddit respondeu HTTP " + r.status);
-  const title = ctx.html.text(r.text, "#embed-title");
+  // De vez em quando ele responde 200 com uma página sem o post: tenta outra vez.
+  let r, title;
+  for (let i = 0; i < 2 && !title; i++) {
+    r = ctx.http.get(`https://embed.reddit.com/r/reddit/comments/${id}/?embed=true`);
+    if (r.status === 404) ctx.offline("post removido");
+    if (!r.ok) throw new Error("o Reddit respondeu HTTP " + r.status);
+    title = ctx.html.text(r.text, "#embed-title");
+  }
+  if (!title) throw new Error("o Reddit não entregou o post; tente de novo em alguns minutos");
   // preview.redd.it/titulo-do-post-v0-ID.png é a miniatura de i.redd.it/ID.png
   const re = /https:\/\/(?:preview|i)\.redd\.it\/(?:[^"'\s?&]*-v0-)?([a-z0-9]+)\.(png|jpe?g|gif|webp)/gi;
   const files = new Map();

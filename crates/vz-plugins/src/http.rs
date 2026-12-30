@@ -179,8 +179,15 @@ impl Session for WebSession {
     fn seed_cookie(&mut self, domain: &str, cookie: &str) {
         if let Ok(url) = reqwest::Url::parse(&format!("https://{domain}/")) {
             for pair in cookie.split(';').map(str::trim).filter(|s| s.contains('=')) {
+                // Com Domain a sessão vale também em www. e nos outros
+                // subdomínios; o prefixo __Host- proíbe esse atributo.
+                let scope = if pair.starts_with("__Host-") {
+                    String::new()
+                } else {
+                    format!("; Domain={domain}")
+                };
                 self.jar
-                    .add_cookie_str(&format!("{pair}; Path=/; Secure; HttpOnly"), &url);
+                    .add_cookie_str(&format!("{pair}; Path=/; Secure; HttpOnly{scope}"), &url);
             }
         }
     }
@@ -295,6 +302,18 @@ mod tests {
             "http://[2001:db8::1]/",
         ] {
             assert!(!is_local(&reqwest::Url::parse(u).unwrap()), "{u}");
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn saved_session_reaches_subdomains_and_no_other_site() {
+        let mut s = Web::new(tokio::runtime::Handle::current()).session();
+        s.seed_cookie("site.com", "sessao=1");
+        for url in ["https://site.com/", "https://www.site.com/x"] {
+            assert_eq!(s.cookie_header(url).as_deref(), Some("sessao=1"), "{url}");
+        }
+        for url in ["https://outrosite.com/", "http://www.site.com/"] {
+            assert_eq!(s.cookie_header(url), None, "{url}");
         }
     }
 

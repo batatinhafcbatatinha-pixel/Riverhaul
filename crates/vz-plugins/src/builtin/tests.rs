@@ -21,6 +21,165 @@ fn all_builtins_load() {
 }
 
 #[test]
+fn github_repository_lists_the_latest_release() {
+    const API: &str = "https://api.github.com/repos/u/app/releases";
+    let release = r#"{"tag_name":"v2.0","assets":[
+        {"name":"app.zip","size":10,"digest":"sha256:DIGEST",
+         "browser_download_url":"https://github.com/u/app/releases/download/v2.0/app.zip"},
+        {"name":"app.deb","size":20,"digest":null,
+         "browser_download_url":"https://github.com/u/app/releases/download/v2.0/app.deb"}]}"#
+        .replace("DIGEST", &"a".repeat(64));
+    let p = plugin(
+        "github.js",
+        Fake::default()
+            .json(&format!("{API}/latest"), &release)
+            .json(
+                &format!("{API}/tags/v1.0"),
+                r#"{"tag_name":"v1.0","assets":[]}"#,
+            )
+            .page(
+                "https://api.github.com/repos/u/beta/releases/latest",
+                404,
+                "",
+            )
+            .json(
+                "https://api.github.com/repos/u/beta/releases?per_page=1",
+                &format!("[{release}]"),
+            ),
+    );
+    for url in [
+        "https://github.com/u/app",
+        "https://github.com/u/app/releases/latest",
+        "https://github.com/u/beta",
+    ] {
+        assert!(p.expands(url), "{url}");
+        let items = p.expand_blocking(&link(url)).unwrap();
+        assert_eq!(items.len(), 2);
+        assert_eq!(items[0].name.as_deref(), Some("app.zip"));
+        assert_eq!(items[0].hash.as_ref().unwrap().hex, "a".repeat(64));
+        assert!(items[1].hash.is_none());
+    }
+    // Um release específico, e páginas que não são de um repositório.
+    let tag = p.expand_blocking(&link("https://github.com/u/app/releases/tag/v1.0"));
+    assert!(tag.unwrap_err().to_string().contains("v1.0"));
+    assert!(p
+        .expand_blocking(&link("https://github.com/topics/rust"))
+        .is_err());
+    // Arquivo já escolhido: baixa direto.
+    assert!(!p.accepts("https://github.com/u/app/releases/download/v2.0/app.zip"));
+    assert!(!p.accepts("https://github.com/u/app/blob/main/README.md"));
+}
+
+#[test]
+fn reddit_gallery_photo_and_video() {
+    let embed = |id: &str| format!("https://embed.reddit.com/r/reddit/comments/{id}/?embed=true");
+    let img = |id: &str| {
+        format!(r#"<img src="https://preview.redd.it/um-titulo-v0-{id}.png?width=512&amp;s=x">"#)
+    };
+    let p = plugin(
+        "reddit.js",
+        Fake::default()
+            .page(
+                &embed("gal1"),
+                200,
+                &format!(
+                    r#"<a id="embed-title">Minha galeria</a>{}{}{}"#,
+                    img("aaa1"),
+                    img("aaa1"),
+                    img("bbb2")
+                ),
+            )
+            .page(
+                &embed("vid1"),
+                200,
+                r#"<a id="embed-title">Um vídeo</a><x data="https://v.redd.it/zzz">"#,
+            )
+            .page(&embed("txt1"), 200, r#"<a id="embed-title">Só texto</a>"#),
+    );
+    let items = p
+        .expand_blocking(&link("https://www.reddit.com/gallery/gal1"))
+        .unwrap();
+    let got: Vec<_> = items
+        .iter()
+        .map(|i| (i.url.as_str(), i.name.as_deref().unwrap()))
+        .collect();
+    assert_eq!(
+        got,
+        [
+            ("https://i.redd.it/aaa1.png", "1 aaa1.png"),
+            ("https://i.redd.it/bbb2.png", "2 bbb2.png"),
+        ]
+    );
+    assert_eq!(items[0].package.as_deref(), Some("Minha galeria"));
+
+    // O vídeo sai com um endereço que o plugin não pega de novo.
+    let video = p
+        .expand_blocking(&link(
+            "https://old.reddit.com/r/x/comments/vid1/titulo/?a=b",
+        ))
+        .unwrap();
+    assert_eq!(video[0].url, "https://www.reddit.com/comments/vid1#video");
+    assert!(!p.accepts(&video[0].url));
+    assert!(p.expand_blocking(&link("https://redd.it/txt1")).is_err());
+}
+
+#[test]
+fn tumblr_post_photos_and_video() {
+    let api = |id: u32| format!("https://blog.tumblr.com/api/read/json?id={id}");
+    let body = |post: &str| format!("var tumblr_api_read = {{\"posts\":[{post}]}};\n");
+    let p = plugin(
+        "tumblr.js",
+        Fake::default()
+            .page(
+                &api(1),
+                200,
+                &body(
+                    r#"{"type":"regular","regular-body":"<img src='https://fora.com/x.png'><img src=\"https://64.media.tumblr.com/a/s640x960/m.png\" srcset=\"https://64.media.tumblr.com/a/s1280x1920/g.png 1080w, https://64.media.tumblr.com/a/s100x200/p.png 100w\"/><video poster=\"https://64.media.tumblr.com/capa.jpg\"><source src=\"https://va.media.tumblr.com/tumblr_v.mp4\" type=\"video/mp4\"></source></video>"}"#,
+                ),
+            )
+            .page(
+                &api(2),
+                200,
+                &body(r#"{"type":"photo","photo-url-1280":"https://64.media.tumblr.com/u.jpg","photos":[]}"#),
+            )
+            .page(&api(3), 200, &body(r#"{"type":"regular","regular-body":"<p>oi</p>"}"#))
+            .page(&api(4), 404, ""),
+    );
+    // Os três formatos de endereço; do srcset sai a maior foto.
+    for url in [
+        "https://blog.tumblr.com/post/1/titulo",
+        "https://www.tumblr.com/blog/1/titulo?source=share",
+        "https://www.tumblr.com/blog/view/blog/1",
+    ] {
+        assert!(p.expands(url), "{url}");
+        let items = p.expand_blocking(&link(url)).unwrap();
+        let got: Vec<_> = items
+            .iter()
+            .map(|i| (i.url.as_str(), i.name.as_deref().unwrap()))
+            .collect();
+        assert_eq!(
+            got,
+            [
+                ("https://64.media.tumblr.com/a/s1280x1920/g.png", "1 g.png"),
+                ("https://va.media.tumblr.com/tumblr_v.mp4", "2 tumblr_v.mp4"),
+            ]
+        );
+    }
+    let one = p
+        .expand_blocking(&link("https://blog.tumblr.com/post/2"))
+        .unwrap();
+    assert_eq!(one[0].name.as_deref(), Some("u.jpg"));
+    assert!(p
+        .expand_blocking(&link("https://blog.tumblr.com/post/3"))
+        .is_err());
+    assert!(p
+        .expand_blocking(&link("https://blog.tumblr.com/post/4"))
+        .is_err());
+    // A foto em si baixa direto.
+    assert!(!p.accepts("https://64.media.tumblr.com/a/s1280x1920/g.png"));
+}
+
+#[test]
 fn vikingfile_resolves_turnstile_with_service_or_waits_manual() {
     use crate::captcha::{CaptchaSolve, Challenge};
     use std::sync::{Arc, Mutex};

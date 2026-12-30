@@ -49,6 +49,19 @@ pub fn from_netscape(text: &str, domain: &str, now: i64) -> Result<String, Strin
         .join("; "))
 }
 
+/// O caminho inverso: a sessão do cofre no formato que o yt-dlp lê. Sem
+/// validade (0), cada cookie vale só para aquela execução.
+pub fn to_netscape(header: &str, domain: &str) -> String {
+    let mut out = String::from("# Netscape HTTP Cookie File\n");
+    for (name, value) in header.split(';').filter_map(|c| c.trim().split_once('=')) {
+        if name.is_empty() || name.contains('\t') || value.contains('\t') {
+            continue;
+        }
+        out.push_str(&format!(".{domain}\tTRUE\t/\tTRUE\t0\t{name}\t{value}\n"));
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -65,6 +78,13 @@ mod tests {
             from_netscape(FILE, "www.Site.com", 1000).unwrap(),
             "sessao=abc=1; auth=xyz"
         );
+    }
+
+    #[test]
+    fn vault_session_round_trips() {
+        let session = "sessao=abc=1; auth=xyz";
+        let file = to_netscape(session, "site.com");
+        assert_eq!(from_netscape(&file, "site.com", 1000).unwrap(), session);
     }
 
     #[test]

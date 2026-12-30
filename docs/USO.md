@@ -12,7 +12,9 @@ Em **Adicionar**, cole URLs ou importe texto UTF-8 de arquivos TXT e crawljob. O
 
 A tela **Plugins** mostra o catálogo, a origem e a versão de cada plugin. Pesquise por nome ou domínio. Para usar plugins locais sem assinatura, ative **Configurações → Modo desenvolvedor** e reinicie. **Recarregar** relê os arquivos locais nesse modo. O monitor também aplica edições automaticamente. Instale apenas plugins de confiança. Os arquivos locais podem substituir os embutidos e recebem os links e as senhas de pacote.
 
-O catálogo inicial contém 32 módulos JavaScript e 19 configurações nativas em `crates/vz-plugins/src/templates.json`. A escolha das configurações usa famílias de URLs compatíveis. A lista não representa uma classificação de popularidade. Os modelos de repositório tratam arquivos públicos individuais.
+O catálogo inicial contém 35 módulos JavaScript e 19 configurações nativas em `crates/vz-plugins/src/templates.json`. A escolha das configurações usa famílias de URLs compatíveis. A lista não representa uma classificação de popularidade. Os modelos de repositório tratam arquivos públicos individuais.
+
+No GitHub, o link do repositório ou de `/releases/latest` lista todos os arquivos do último release, e o de `/releases/tag/…` os daquele release. O link direto de um arquivo baixa só ele. No Reddit, o link de um post traz a foto, a galeria inteira ou o vídeo. No Tumblr, o link de um post traz as fotos, os GIFs e os vídeos dele.
 
 A lista agrupa os links por pacote. Pacotes com dois links ou mais ganham uma linha de cabeçalho com o nome, quantos terminaram, o progresso somado e a velocidade somada. Clicar no cabeçalho seleciona o pacote inteiro (Ctrl alterna), e o duplo clique abre a pasta do pacote. O botão direito numa linha abre o menu do link: iniciar, **Baixar agora**, pausar, prioridade, juntar, senha, copiar link, mostrar na pasta e remover. Ele age na seleção quando a linha faz parte dela; senão, só na linha. Antes de começar, links na fila, coletados ou pausados mostram em cinza um chute de velocidade e de tempo (por exemplo `≈ 12 MB/s` e `≈ 3 min`), a mediana dos últimos downloads do mesmo site. Sem histórico do site, as colunas ficam vazias. **Baixar agora** sobe a prioridade e começa na hora mesmo com todas as vagas ocupadas, mas respeita o limite de downloads simultâneos do site; se o site estiver no máximo, o link fica no topo da fila. **Juntar a seleção neste pacote** move os links selecionados para o pacote da linha clicada.
 
@@ -30,9 +32,11 @@ Em **Contas**, use **Desbloquear** com a senha mestra ou deixe em branco para o 
 
 Ao abrir um banco antigo com o cofre disponível, o Vazão migra senhas de pacotes para o cofre e deixa referências no SQLite. A migração não apaga cópias antigas do banco, backups ou dados residuais do WAL.
 
-No Windows, digite o domínio de um plugin embutido e use **Entrar**. A janela WebView2 tem perfil temporário. Faça login no próprio site e feche a janela. Confirme se deseja guardar a sessão daquele domínio. Outra opção é informar manualmente cookies no formato `nome=valor; outro=valor`, ou usar **Importar cookies.txt…** com um arquivo no formato Netscape, o mesmo das extensões de navegador e do yt-dlp. Só entram os cookies válidos do domínio digitado. Apague o arquivo depois: ele dá acesso à conta. A validade manual usa o fim da data em UTC. A opção premium informa a modalidade ao plugin. O site decide se a sessão tem acesso.
+No Windows, digite o domínio de um plugin embutido ou de um site de vídeo, como `youtube.com` ou `instagram.com`, e use **Entrar**. A janela WebView2 tem perfil temporário. Faça login no próprio site e feche a janela. Confirme se deseja guardar a sessão daquele domínio. Outra opção é informar manualmente cookies no formato `nome=valor; outro=valor`, ou usar **Importar cookies.txt…** com um arquivo no formato Netscape, o mesmo das extensões de navegador e do yt-dlp. Só entram os cookies válidos do domínio digitado. Apague o arquivo depois: ele dá acesso à conta. A validade manual usa o fim da data em UTC. A opção premium informa a modalidade ao plugin. O site decide se a sessão tem acesso.
 
-A sessão é usada em HTTPS pelo plugin JavaScript embutido do domínio correspondente. Um plugin local que substitui o embutido não recebe os cookies do cofre.
+A sessão é usada em HTTPS pelo plugin JavaScript embutido do domínio correspondente, inclusive nos subdomínios. Um plugin local que substitui o embutido não recebe os cookies do cofre.
+
+Nos sites de vídeo, a sessão vai para o yt-dlp num arquivo temporário, apagado no fim do download. Endereços curtos usam a conta do site principal: `youtu.be` usa a de `youtube.com`. O Google costuma recusar o login em janelas de aplicativos; para o YouTube, prefira **Importar cookies.txt…**.
 
 Quando o plugin sabe consultar a conta (hoje, o Pixeldrain), o Vazão confere no site se a sessão ainda vale, se é premium, até quando e quanto tráfego resta. A consulta roda ao salvar ou entrar, ao abrir o cofre, a cada 6 horas e pelo botão **Conferir nos sites**. A tabela mostra a situação, a última consulta e a observação do site. Para os outros hosts valem os dados digitados.
 
@@ -49,6 +53,8 @@ A extração tenta a senha do pacote e depois as senhas cadastradas em **Contas*
 Para vídeo, instale yt-dlp e FFmpeg no PATH ou use **Instalar ou atualizar** nas configurações do Windows x64. O atualizador usa publicações de `yt-dlp/yt-dlp` e `BtbN/FFmpeg-Builds`, verifica tamanho e SHA-256 disponíveis na API do GitHub e instala em `media-tools`. O hash vem da mesma origem do arquivo. O botão requer 7-Zip.
 
 Salve a altura máxima, o contêiner, o codec e os idiomas. Use `pt` para legendas em português. O aplicativo usa a predefinição nos domínios listados em `crates/vz-engine/src/video.rs` quando não existe plugin dedicado. Use **Vídeo** em **Adicionar links** para escolher um formato específico para os pacotes adicionados. As legendas podem ser embutidas ou gravadas em SRT separado, quando disponíveis. Uma transferência do yt-dlp pausada reinicia ao continuar.
+
+O link de uma playlist do YouTube (`youtube.com/playlist?list=…`) vira um pacote com todos os vídeos. O link de um vídeo aberto dentro da playlist baixa só o vídeo. Para uma playlist privada, salve antes a conta do YouTube.
 
 ## API e CLI
 

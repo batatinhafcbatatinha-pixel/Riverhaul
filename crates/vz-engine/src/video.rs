@@ -1,46 +1,170 @@
 use super::*;
 use std::process::Stdio;
 use tokio::{
-    io::{AsyncBufReadExt, BufReader},
+    io::{AsyncBufReadExt, AsyncReadExt, BufReader},
     process::Command,
 };
 
-pub fn supported(host: &str) -> bool {
-    [
-        "youtube.com",
-        "youtu.be",
-        "youtube-nocookie.com",
-        "vimeo.com",
-        "dailymotion.com",
-        "dai.ly",
-        "twitch.tv",
-        "tiktok.com",
-        "soundcloud.com",
-        "bilibili.com",
-        "rumble.com",
-        "ted.com",
-        "odysee.com",
-        "facebook.com",
-        "instagram.com",
-        "x.com",
-        "twitter.com",
-        "reddit.com",
-        "bandcamp.com",
-        "mixcloud.com",
-        "niconico.jp",
-        "nicovideo.jp",
-        "vk.com",
-        "streamable.com",
-        "peertube.tv",
-        "b23.tv",
-        "bitchute.com",
-        "kaltura.com",
-        "lbry.tv",
-        "kick.com",
-    ]
-    .iter()
-    .any(|h| host == *h || host.strip_suffix(h).is_some_and(|p| p.ends_with('.')))
+const HOSTS: &[&str] = &[
+    "youtube.com",
+    "youtu.be",
+    "youtube-nocookie.com",
+    "vimeo.com",
+    "dailymotion.com",
+    "dai.ly",
+    "twitch.tv",
+    "tiktok.com",
+    "soundcloud.com",
+    "bilibili.com",
+    "rumble.com",
+    "ted.com",
+    "odysee.com",
+    "facebook.com",
+    "instagram.com",
+    "x.com",
+    "twitter.com",
+    "reddit.com",
+    "bandcamp.com",
+    "mixcloud.com",
+    "niconico.jp",
+    "nicovideo.jp",
+    "vk.com",
+    "streamable.com",
+    "peertube.tv",
+    "b23.tv",
+    "bitchute.com",
+    "kaltura.com",
+    "lbry.tv",
+    "kick.com",
+];
+
+fn covers(domain: &str, host: &str) -> bool {
+    host.strip_suffix(domain)
+        .is_some_and(|p| p.is_empty() || p.ends_with('.'))
 }
+
+pub fn supported(host: &str) -> bool {
+    HOSTS.iter().any(|h| covers(h, host))
+}
+
+/// Domínio em que a conta de um site de vídeo é guardada. Endereços curtos
+/// e antigos usam a sessão do principal.
+pub fn account_domain(host: &str) -> Option<&'static str> {
+    let host = host.strip_prefix("www.").unwrap_or(host);
+    HOSTS.iter().find(|h| covers(h, host)).map(|h| match *h {
+        "youtu.be" | "youtube-nocookie.com" => "youtube.com",
+        "dai.ly" => "dailymotion.com",
+        "b23.tv" => "bilibili.com",
+        "twitter.com" => "x.com",
+        "niconico.jp" => "nicovideo.jp",
+        other => other,
+    })
+}
+
+/// Sessão do cofre para o yt-dlp.
+pub struct Session {
+    pub domain: String,
+    pub cookie: String,
+}
+
+/// O yt-dlp só lê cookies de um arquivo. Na linha de comando eles ficariam
+/// à vista dos outros programas. A pasta é temporária e some no fim.
+fn cookie_file(session: &Session) -> std::io::Result<tempfile::TempDir> {
+    let dir = tempfile::Builder::new().prefix("vz-sessao-").tempdir()?;
+    std::fs::write(
+        dir.path().join("cookies.txt"),
+        cookies::to_netscape(&session.cookie, &session.domain),
+    )?;
+    Ok(dir)
+}
+
+fn with_session(
+    cmd: &mut Command,
+    session: Option<&Session>,
+) -> std::io::Result<Option<tempfile::TempDir>> {
+    let Some(session) = session else {
+        return Ok(None);
+    };
+    let dir = cookie_file(session)?;
+    cmd.arg("--cookies").arg(dir.path().join("cookies.txt"));
+    Ok(Some(dir))
+}
+
+/// Página de playlist do YouTube. O link de um vídeo aberto dentro de uma
+/// playlist (`watch?v=…&list=…`) continua sendo só o vídeo.
+pub fn is_playlist(url: &str) -> bool {
+    url::Url::parse(url).is_ok_and(|u| {
+        u.host_str().is_some_and(|h| covers("youtube.com", h))
+            && u.path().trim_end_matches('/') == "/playlist"
+            && u.query_pairs().any(|(k, v)| k == "list" && !v.is_empty())
+    })
+}
+
+fn parse_playlist(data: &[u8]) -> std::result::Result<Vec<Expanded>, PluginError> {
+    let list: serde_json::Value = serde_json::from_slice(data)
+        .map_err(|_| PluginError::Failed("resposta inválida do yt-dlp".into()))?;
+    let package = list["title"].as_str().map(str::to_owned);
+    Ok(list["entries"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|v| {
+            let id = v["id"].as_str().filter(|id| track_id(id))?;
+            let title = v["title"].as_str().unwrap_or(id);
+            // Fora do ar: o YouTube mantém a vaga na lista.
+            if matches!(title, "[Private video]" | "[Deleted video]") {
+                return None;
+            }
+            Some(Expanded {
+                url: format!("https://www.youtube.com/watch?v={id}"),
+                name: Some(title.to_owned()),
+                package: package.clone(),
+                ..Expanded::default()
+            })
+        })
+        .collect())
+}
+
+/// Lista os vídeos de uma playlist sem abrir um por um.
+pub async fn playlist(
+    url: &str,
+    session: Option<Session>,
+) -> std::result::Result<Vec<Expanded>, PluginError> {
+    let fail = |m: String| PluginError::Failed(m);
+    if !cfg!(test) {
+        media_tools::ensure()
+            .await
+            .map_err(|e| fail(format!("não foi possível preparar o yt-dlp: {e}")))?;
+    }
+    let mut cmd = media_command();
+    let _cookies =
+        with_session(&mut cmd, session.as_ref()).map_err(|e| fail(format!("yt-dlp: {e}")))?;
+    let result = tokio::time::timeout(
+        Duration::from_secs(180),
+        cmd.args([
+            "--ignore-config",
+            "--flat-playlist",
+            "--dump-single-json",
+            "--",
+            url,
+        ])
+        .kill_on_drop(true)
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .output(),
+    )
+    .await
+    .map_err(|_| fail("tempo esgotado ao ler a playlist".into()))?
+    .map_err(|e| fail(format!("yt-dlp: {e}")))?;
+    if !result.status.success() {
+        return Err(fail(
+            "não foi possível ler a playlist; se ela for privada, salve a conta do YouTube em Contas"
+                .into(),
+        ));
+    }
+    parse_playlist(&result.stdout)
+}
+
 pub fn container(cfg: &Config) -> &'static str {
     match cfg.video_container {
         1 => "mkv",
@@ -48,6 +172,23 @@ pub fn container(cfg: &Config) -> &'static str {
         _ => "mp4",
     }
 }
+/// O motivo de o yt-dlp ter falhado, quando dá para fazer algo a respeito.
+fn failure(stderr: &str, has_account: bool) -> &'static str {
+    let error = stderr
+        .lines()
+        .rfind(|l| l.starts_with("ERROR:"))
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    let login = ["--cookies", "log in", "login", "sign in", "authentication"]
+        .iter()
+        .any(|w| error.contains(w));
+    match (login, has_account) {
+        (true, false) => "o site pede login para este vídeo; salve a sua conta em Contas",
+        (true, true) => "o site recusou a conta salva; entre de novo em Contas",
+        _ => "yt-dlp não conseguiu baixar o formato escolhido. Confira o link, a predefinição e o FFmpeg.",
+    }
+}
+
 fn media_command() -> Command {
     let home = media_tools::home();
     let local = home.join("yt-dlp.exe");
@@ -56,6 +197,9 @@ fn media_command() -> Command {
     } else {
         Command::new("yt-dlp")
     };
+    // No Windows ele escreveria na codificação do sistema, e um título com
+    // acento ou emoji não seria lido.
+    cmd.args(["--encoding", "utf-8"]);
     if cfg!(windows) && home.join("ffmpeg.exe").is_file() {
         cmd.arg("--ffmpeg-location").arg(home);
     }
@@ -97,25 +241,29 @@ fn parse_tracks(data: &[u8]) -> std::result::Result<Vec<String>, String> {
     Ok(tracks)
 }
 
-pub async fn audio_tracks(url: &str) -> std::result::Result<Vec<String>, String> {
+pub async fn audio_tracks(
+    url: &str,
+    session: Option<Session>,
+) -> std::result::Result<Vec<String>, String> {
     if !supported(&host_of(url)) || !url.starts_with("https://") {
         return Err("Use um link HTTPS de um site de vídeo compatível.".into());
     }
+    let mut cmd = media_command();
+    let _cookies = with_session(&mut cmd, session.as_ref()).map_err(|e| format!("yt-dlp: {e}"))?;
     let result = tokio::time::timeout(
         std::time::Duration::from_secs(45),
-        media_command()
-            .args([
-                "--ignore-config",
-                "--no-playlist",
-                "--skip-download",
-                "--dump-single-json",
-                "--",
-                url,
-            ])
-            .kill_on_drop(true)
-            .stdin(Stdio::null())
-            .stderr(Stdio::null())
-            .output(),
+        cmd.args([
+            "--ignore-config",
+            "--no-playlist",
+            "--skip-download",
+            "--dump-single-json",
+            "--",
+            url,
+        ])
+        .kill_on_drop(true)
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .output(),
     )
     .await
     .map_err(|_| "Tempo esgotado ao consultar as faixas.")?
@@ -151,6 +299,7 @@ fn fail(e: std::io::Error) -> Done {
 pub async fn download(
     cfg: &Config,
     url: &str,
+    session: Option<&Session>,
     dest: &Path,
     ctl: &Control,
     progress: &Progress,
@@ -169,6 +318,11 @@ pub async fn download(
     {
         return Err(Done::Failed("Faixa de áudio inválida".into()));
     }
+    if supported(&host_of(url)) && url.contains("tiktok.com/") && url.contains("/photo/") {
+        return Err(Done::Failed(
+            "posts de fotos do TikTok ainda não têm suporte".into(),
+        ));
+    }
     // Primeiro vídeo: baixa yt-dlp e FFmpeg se ainda não estiverem aqui.
     if !cfg!(test) {
         media_tools::ensure()
@@ -185,15 +339,12 @@ pub async fn download(
         .map_err(fail)?;
     let ext = container(cfg);
     let mut cmd = media_command();
+    let _cookies = with_session(&mut cmd, session).map_err(fail)?;
     cmd.current_dir(dir.path())
         .kill_on_drop(true)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
-        .stderr(if cfg!(test) {
-            Stdio::inherit()
-        } else {
-            Stdio::null()
-        })
+        .stderr(Stdio::piped())
         .args([
             "--ignore-config",
             "--no-playlist",
@@ -231,6 +382,12 @@ pub async fn download(
         cmd.arg("--limit-rate").arg(rate.to_string());
     }
     let mut child = cmd.arg("--").arg(url).spawn().map_err(fail)?;
+    let mut errors = child.stderr.take().unwrap();
+    let errors = tokio::spawn(async move {
+        let mut text = Vec::new();
+        let _ = errors.read_to_end(&mut text).await;
+        String::from_utf8_lossy(&text).into_owned()
+    });
     let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
     let mut eof = false;
     let mut title = None;
@@ -244,7 +401,10 @@ pub async fn download(
         }else{eof=true}
         },
         status=child.wait()=>{
-        if !status.map_err(fail)?.success(){return Err(Done::Failed("yt-dlp não conseguiu baixar o formato escolhido. Confira o link, a predefinição e o FFmpeg.".into()))}
+        if !status.map_err(fail)?.success(){
+            let text=tokio::time::timeout(Duration::from_secs(3),errors).await.ok().and_then(|r|r.ok()).unwrap_or_default();
+            return Err(Done::Failed(failure(&text,session.is_some()).into()));
+        }
         break
         },
         _=tokio::time::sleep(Duration::from_millis(200))=>match ctl.signal(){
@@ -291,6 +451,84 @@ fn presets() {
         format_selector(&cfg),
         "bv[height<=?1080][vcodec^=avc]+ba[language^=pt]/b[height<=?1080][vcodec^=avc][language^=pt]"
     );
+}
+
+#[test]
+fn accounts_use_the_main_domain() {
+    assert_eq!(account_domain("youtu.be"), Some("youtube.com"));
+    assert_eq!(account_domain("www.instagram.com"), Some("instagram.com"));
+    assert_eq!(account_domain("mobile.twitter.com"), Some("x.com"));
+    assert_eq!(account_domain("notyoutube.com"), None);
+}
+
+#[test]
+fn session_goes_in_a_temporary_file_and_not_in_the_command() {
+    let session = Session {
+        domain: "youtube.com".into(),
+        cookie: "SID=segredo".into(),
+    };
+    let mut cmd = Command::new("yt-dlp");
+    let dir = with_session(&mut cmd, Some(&session)).unwrap().unwrap();
+    let args = format!("{:?}", cmd.as_std().get_args().collect::<Vec<_>>());
+    assert!(
+        args.contains("--cookies") && !args.contains("segredo"),
+        "{args}"
+    );
+    let file = dir.path().join("cookies.txt");
+    assert!(std::fs::read_to_string(&file).unwrap().contains("segredo"));
+    drop(dir);
+    assert!(!file.exists());
+}
+
+#[test]
+fn says_when_the_site_wants_a_login() {
+    let error =
+        "WARNING: x\nERROR: [Reddit] 1: Account authentication is required. Use --cookies\n";
+    assert!(failure(error, false).contains("salve a sua conta"));
+    assert!(failure(error, true).contains("recusou a conta"));
+    assert!(failure("ERROR: Requested format is not available", false).contains("formato"));
+    assert!(failure("", false).contains("formato"));
+}
+
+#[test]
+fn titles_with_accents_are_read_as_utf8() {
+    let cmd = media_command();
+    let args: Vec<_> = cmd.as_std().get_args().collect();
+    assert!(args.windows(2).any(|a| a == ["--encoding", "utf-8"]));
+}
+
+#[test]
+fn youtube_playlists() {
+    assert!(is_playlist("https://www.youtube.com/playlist?list=PL123"));
+    assert!(is_playlist(
+        "https://music.youtube.com/playlist?list=PL123&si=x"
+    ));
+    assert!(!is_playlist(
+        "https://www.youtube.com/watch?v=abc&list=PL123"
+    ));
+    assert!(!is_playlist("https://www.youtube.com/playlist"));
+    assert!(!is_playlist("https://notyoutube.com/playlist?list=PL123"));
+    let items = parse_playlist(
+        r#"{"title":"Aulas","entries":[
+            {"id":"jNQXAC9IVRw","title":"Primeira"},
+            {"id":"xxxxxxxxxxx","title":"[Private video]"},
+            {"id":"../fora","title":"ruim"},
+            {"id":"dQw4w9WgXcQ","title":null}]}"#
+            .as_bytes(),
+    )
+    .unwrap();
+    let got: Vec<_> = items
+        .iter()
+        .map(|i| (i.url.as_str(), i.name.as_deref().unwrap()))
+        .collect();
+    assert_eq!(
+        got,
+        [
+            ("https://www.youtube.com/watch?v=jNQXAC9IVRw", "Primeira"),
+            ("https://www.youtube.com/watch?v=dQw4w9WgXcQ", "dQw4w9WgXcQ"),
+        ]
+    );
+    assert_eq!(items[0].package.as_deref(), Some("Aulas"));
 }
 
 #[tokio::test]
@@ -343,6 +581,7 @@ async fn local_media() {
             ..Default::default()
         },
         &url,
+        None,
         &dest,
         &Control::default(),
         &Progress::default(),
@@ -368,6 +607,7 @@ async fn local_media() {
             ..Default::default()
         },
         &url,
+        None,
         &dir.path().join("two.mp4"),
         &Control::default(),
         &Progress::default(),

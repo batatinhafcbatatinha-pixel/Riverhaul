@@ -112,6 +112,7 @@ fn main() {
     {
         let w = ui.as_weak();
         let handle = rt.handle().clone();
+        let engine = engine.clone();
         ui.on_probe(move || {
             let Some(ui) = w.upgrade() else { return };
             let links = view::extract_urls(&ui.get_add_text());
@@ -125,8 +126,9 @@ fn main() {
             ui.set_probing(true);
             let url = url.clone();
             let w = w.clone();
+            let engine = engine.clone();
             handle.spawn(async move {
-                let result = vz_engine::audio_tracks(&url).await;
+                let result = engine.audio_tracks(&url).await;
                 let _ = w.upgrade_in_event_loop(move |ui| {
                     ui.set_probing(false);
                     if view::extract_urls(&ui.get_add_text()) != [url] {
@@ -1788,7 +1790,7 @@ fn refresh(
             .into(),
     );
     let title = if forecast.speed > 0.0 {
-        format!("Vazão — {}", view::speed_text(forecast.speed))
+        format!("{} - Vazão", view::speed_text(forecast.speed))
     } else {
         "Vazão".to_string()
     };

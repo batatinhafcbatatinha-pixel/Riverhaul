@@ -17,15 +17,23 @@ pub fn wire(ui: &AppWindow, engine: &Engine) {
     let w = ui.as_weak();
     let e = engine.clone();
     ui.on_account_login(move |domain, premium| {
-        let host = domain.trim().to_ascii_lowercase();
-        if !e.plugins().0.iter().any(|p| {
-            matches!(p.source, vz_engine::vz_plugins::Source::Builtin) && p.domains.contains(&host)
-        }) {
+        // Plugin da pasta do usuário não recebe a sessão do cofre.
+        let local = |host: &String| {
+            e.plugins().0.iter().any(|p| {
+                !matches!(p.source, vz_engine::vz_plugins::Source::Builtin)
+                    && p.domains.contains(host)
+            })
+        };
+        let Some(host) = e.account_domain(&domain).filter(|h| !local(h)) else {
             if let Some(ui) = w.upgrade() {
-                toast(&ui, "Informe o domínio exato de um plugin embutido.", true)
+                toast(
+                    &ui,
+                    "Informe um site que o Vazão conhece, como youtube.com.",
+                    true,
+                )
             }
             return;
-        }
+        };
         launch(w.clone(), e.clone(), Task::Login(host, premium));
     });
     let w = ui.as_weak();

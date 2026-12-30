@@ -14,7 +14,6 @@ pub mod ocr;
 pub mod plugins;
 pub mod resolve;
 mod video;
-pub use video::audio_tracks;
 
 use resolve::{name_from_url, Direct, Expanded, PluginError, Resolver};
 use std::collections::{HashMap, HashSet};
@@ -342,6 +341,22 @@ impl Engine {
             .unwrap_or_default()
     }
 
+    /// Domínio em que a conta de `host` é guardada, se algum plugin ou o
+    /// yt-dlp souber usá-la. `None`: o Vazão não conhece o site.
+    pub fn account_domain(&self, host: &str) -> Option<String> {
+        let host = host.trim().trim_start_matches("www.").to_ascii_lowercase();
+        if self.plugins().0.iter().any(|p| p.domains.contains(&host)) {
+            return Some(host);
+        }
+        video::account_domain(&host).map(str::to_owned)
+    }
+
+    /// Faixas de áudio de um vídeo, com a conta salva se houver.
+    pub async fn audio_tracks(&self, url: &str) -> std::result::Result<Vec<String>, String> {
+        let session = video_session(&self.inner, &host_of(url));
+        video::audio_tracks(url, session).await
+    }
+
     pub fn save_account(
         &self,
         host: &str,
@@ -349,12 +364,13 @@ impl Engine {
         premium: bool,
         expires: i64,
     ) -> std::io::Result<()> {
+        let typed = host.trim();
+        let host = self.account_domain(typed);
         let mut guard = self.inner.vault.lock().unwrap();
         let vault = guard
             .as_mut()
             .ok_or_else(|| std::io::Error::other("Desbloqueie o cofre antes de salvar."))?;
-        let host = host.trim().trim_start_matches("www.").to_ascii_lowercase();
-        if host.is_empty() {
+        if typed.is_empty() {
             if cookie.is_empty() {
                 return Err(std::io::Error::other("Informe uma senha de extração."));
             }
@@ -365,13 +381,10 @@ impl Engine {
             }
             return Ok(());
         }
-        if !self.plugins().0.iter().any(|p| p.domains.contains(&host))
-            || (!cookie.is_empty() && (!cookie.contains('=') || cookie.contains(['\r', '\n'])))
-        {
-            return Err(std::io::Error::other(
-                "Confira o domínio do plugin e os cookies.",
-            ));
-        }
+        let valid = cookie.is_empty() || (cookie.contains('=') && !cookie.contains(['\r', '\n']));
+        let Some(host) = host.filter(|_| valid) else {
+            return Err(std::io::Error::other("Confira o domínio e os cookies."));
+        };
         let old = vault
             .data
             .accounts
@@ -785,7 +798,7 @@ impl Engine {
                 }
                 let queued = state == LinkState::Queued;
                 for l in db.add_links(pkg.id, &new, state)? {
-                    if resolver.expands(&l.url) {
+                    if is_list(&*resolver, &l.url) {
                         lists.push((l.id, queued));
                     }
                     ids.push(l.id);
@@ -829,7 +842,7 @@ impl Engine {
                     | LinkState::Failed { .. }
                     | LinkState::Waiting { .. }
             ) {
-                if self.inner.resolver.read().unwrap().expands(&l.url) {
+                if is_list(&**self.inner.resolver.read().unwrap(), &l.url) {
                     // Lista: ler de novo e já colocar os itens na fila.
                     spawn_expand(
                         &self.inner,
@@ -1610,7 +1623,8 @@ async fn process(inner: &Arc<Inner>, link: &Link, ctl: &Control, progress: &Arc<
             .into_iter()
             .flatten()
             .min();
-        match video::download(&cfg, &link.url, &dest, ctl, progress).await {
+        let session = video_session(inner, &link.host);
+        match video::download(&cfg, &link.url, session.as_ref(), &dest, ctl, progress).await {
             Ok((size, srt, title)) => {
                 subtitle = srt;
                 // Nome final com o título do vídeo (a parte continua em `dest`).
@@ -2107,6 +2121,27 @@ fn plugins_event(r: &vz_plugins::ReloadReport) -> Event {
 // Listas (pastas, galerias): um link vira vários
 // ----------------------------------------------------------------------
 
+/// O link é uma lista: de um plugin ou uma playlist que o yt-dlp lê.
+fn is_list(resolver: &dyn Resolver, url: &str) -> bool {
+    resolver.expands(url) || video::is_playlist(url)
+}
+
+/// Sessão do cofre que vale para `host`, se não venceu.
+fn video_session(inner: &Inner, host: &str) -> Option<video::Session> {
+    let domain = video::account_domain(host);
+    let vault = inner.vault.lock().unwrap();
+    let account = vault.as_ref()?.data.accounts.iter().find(|a| {
+        let ours = domain == Some(a.domain.as_str())
+            || host == a.domain
+            || host.ends_with(&format!(".{}", a.domain));
+        ours && (a.expires == 0 || a.expires > vz_core::db::now())
+    })?;
+    Some(video::Session {
+        domain: account.domain.clone(),
+        cookie: account.cookie.clone(),
+    })
+}
+
 fn spawn_expand(inner: &Arc<Inner>, id: LinkId, intent: ExpandIntent) {
     if set_state(
         inner,
@@ -2125,7 +2160,12 @@ fn spawn_expand(inner: &Arc<Inner>, id: LinkId, intent: ExpandIntent) {
             return;
         };
         let resolver = inner2.resolver.read().unwrap().clone();
-        let res = resolver.expand(&link).await;
+        let res = if resolver.expands(&link.url) {
+            resolver.expand(&link).await
+        } else {
+            let session = video_session(&inner2, &link.host);
+            video::playlist(&link.url, session).await
+        };
         if let Err(e) = apply_expansion(&inner2, &link, &intent, res) {
             inner2.bus.emit(Event::Notice {
                 level: NoticeLevel::Error,
@@ -2251,7 +2291,7 @@ fn apply_expansion(
         }
         let added = db.add_links(pkg_id, &new, state.clone())?;
         for l in &added {
-            if intent.depth + 1 < MAX_EXPAND_DEPTH && resolver.expands(&l.url) {
+            if intent.depth + 1 < MAX_EXPAND_DEPTH && is_list(&*resolver, &l.url) {
                 nested.push(l.id);
             }
         }

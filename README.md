@@ -2,7 +2,7 @@
 
 **English** | [Português (Brasil)](docs/README.pt-BR.md)
 
-Download manager for Windows, written in **Rust** with a **Slint** interface. The app itself is in Brazilian Portuguese.
+Download manager for Windows, written in **Rust** with a **Slint** interface. The app follows your Windows language: Portuguese or English.
 
 ![Download list](docs/img/downloads.jpg)
 

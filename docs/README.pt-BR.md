@@ -2,9 +2,9 @@
 
 [English](../README.md) | **Português (Brasil)**
 
-Gerenciador de downloads para Windows, escrito em **Rust** com interface em **Slint**.
+Gerenciador de downloads para Windows, escrito em **Rust** com interface em **Slint**. A língua segue a do Windows: português ou inglês.
 
-![Lista de downloads](img/downloads.jpg)
+![Lista de downloads](img/downloads.pt-BR.jpg)
 
 - Várias conexões por arquivo, retomada e limite de velocidade global, por horário ou por download.
 - Coletor de links: área de transferência, arrastar e soltar, `.txt`, `.crawljob`, `.dlc` e Click'n'Load.
@@ -27,7 +27,7 @@ Gerenciador de downloads para Windows, escrito em **Rust** com interface em **Sl
 
 A lista completa está na tela **Plugins**. Links diretos funcionam em qualquer site.
 
-![Coletor com um release do GitHub](img/collector.jpg)
+![Coletor com um release do GitHub](img/collector.pt-BR.jpg)
 
 ## Compilar
 

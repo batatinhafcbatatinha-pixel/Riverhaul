@@ -21,7 +21,7 @@ jobs:
           RIVERHAUL_LIVE_ARCHLINUX: https://gitlab.archlinux.org/archlinux/packaging/packages/pacman/-/blob/main/PKGBUILD
           RIVERHAUL_LIVE_KDE: https://invent.kde.org/plasma/plasma-workspace/-/blob/master/README.md
           RIVERHAUL_LIVE_FREEDESKTOP: https://gitlab.freedesktop.org/mesa/mesa/-/blob/main/README.rst
-          RIVERHAUL_LIVE_SALSA: https://salsa.debian.org/debian/apt/-/blob/main/README.md
+          RIVERHAUL_LIVE_SALSA: https://salsa.debian.org/apt-team/apt/-/blob/main/README.md
           RIVERHAUL_LIVE_FRAMAGIT: https://framagit.org/framasoft/framaspace/commons/-/blob/main/README.md
           RIVERHAUL_LIVE_VIDEOLAN: https://code.videolan.org/videolan/vlc/-/blob/master/README.md
           RIVERHAUL_LIVE_WINEHQ: https://gitlab.winehq.org/wine/wine/-/blob/master/README.md

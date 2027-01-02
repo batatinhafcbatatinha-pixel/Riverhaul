@@ -3,6 +3,10 @@ use async_trait::async_trait;
 use std::sync::Arc;
 use vz_core::model::Link;
 
+/// São arquivos públicos, sem sessão. KDE e Debian Salsa recusam (501 e 429) um
+/// navegador que não roda JavaScript, mas atendem quem se identifica.
+const USER_AGENT: &str = concat!("Riverhaul/", env!("CARGO_PKG_VERSION"));
+
 struct Rewrite {
     manifest: Manifest,
     replacement: &'static str,
@@ -84,6 +88,7 @@ impl Rewrite {
         Ok(Resolved {
             url: raw,
             name,
+            headers: vec![("User-Agent".into(), USER_AGENT.into())],
             ..Default::default()
         })
     }
@@ -126,9 +131,11 @@ fn template_routes() {
         };
         let url = format!("https://{host}/{input}#L2");
         assert!(p.accepts(&url), "{host}");
+        let resolved = p.resolve_url(&url).unwrap();
+        assert_eq!(resolved.url, format!("https://{target}/{output}"));
         assert_eq!(
-            p.resolve_url(&url).unwrap().url,
-            format!("https://{target}/{output}")
+            resolved.headers,
+            [("User-Agent".to_string(), USER_AGENT.to_string())]
         );
         assert!(!p.accepts(&format!("https://{host}.invalid/{input}")));
     }

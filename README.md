@@ -8,7 +8,7 @@ Download manager for Windows, written in **Rust** with a **Slint** interface. Th
 
 - Several connections per file, resume, and speed limits: global, by time of day or per download.
 - Link collector: clipboard, drag and drop, `.txt`, `.crawljob`, `.dlc` and Click'n'Load.
-- 36 site plugins in JavaScript, and you can [write your own](docs/PLUGINS.md).
+- 37 site plugins in JavaScript, and you can [write your own](docs/PLUGINS.md).
 - Video through yt-dlp and FFmpeg, including YouTube playlists.
 - Hash check, Windows Defender scan, quarantine and automatic extraction.
 - Accounts and passwords in an encrypted vault.
@@ -19,7 +19,8 @@ Download manager for Windows, written in **Rust** with a **Slint** interface. Th
 | Site | What it downloads |
 |---|---|
 | YouTube | Videos and playlists |
-| Instagram, Facebook, TikTok, X, Vimeo and others | Videos |
+| Instagram | A whole profile, one package each for feed, stories, highlights and tagged photos; without a saved account, the 12 latest posts and, on some profiles, the highlights. Videos from a post |
+| Facebook, TikTok, X, Vimeo and others | Videos |
 | Reddit | Photos and galleries; videos need a saved account |
 | Pinterest, Tumblr | Photos and videos from a post |
 | GitHub | Every file in the latest release, or in the one you link to |

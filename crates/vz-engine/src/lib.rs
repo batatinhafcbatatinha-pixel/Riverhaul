@@ -53,6 +53,10 @@ pub const RETRY_REASON: &str = "o site pediu espera";
 /// Quantos níveis de lista dentro de lista são seguidos.
 const MAX_EXPAND_DEPTH: u8 = 3;
 
+/// Páginas de uma mesma lista lidas em sequência: um plugin que sempre
+/// devolve "próxima página" não fica rodando para sempre.
+const MAX_LIST_PAGES: u16 = 1000;
+
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
     #[error(transparent)]
@@ -143,6 +147,8 @@ struct ExpandIntent {
     /// Pacote escolhido pelo usuário: os itens ficam nele.
     keep_package: bool,
     depth: u8,
+    /// Quantas páginas desta lista já foram lidas.
+    pages: u16,
 }
 
 /// Conta guardada no cofre, sem cookie nem senha.
@@ -604,6 +610,7 @@ impl Engine {
                             start,
                             keep_package: false,
                             depth: 0,
+                            pages: 0,
                         },
                     );
                 } else if let LinkState::Waiting { reason } = &l.state {
@@ -816,6 +823,7 @@ impl Engine {
                 start: queued,
                 keep_package: package.is_some(),
                 depth: 0,
+                pages: 0,
             };
             spawn_expand(&self.inner, id, intent);
         }
@@ -851,6 +859,7 @@ impl Engine {
                             start: true,
                             keep_package: false,
                             depth: 0,
+                            pages: 0,
                         },
                     );
                 } else {
@@ -2236,6 +2245,7 @@ fn apply_expansion(
 
     // Agrupa por pacote, sem repetir URLs já na lista.
     let mut seen = HashSet::new();
+    let mut next_pages = HashSet::new();
     // (pacote, senha, links)
     let mut groups: Vec<(String, Option<String>, Vec<NewLink>)> = Vec::new();
     for it in items {
@@ -2245,6 +2255,9 @@ fn apply_expansion(
         }
         if policy::blocked_by(&host_of(&url), &cfg.blocked_domains).is_some() {
             continue;
+        }
+        if it.next {
+            next_pages.insert(url.clone());
         }
         let pkg = if intent.keep_package {
             parent.name.clone()
@@ -2291,8 +2304,13 @@ fn apply_expansion(
         }
         let added = db.add_links(pkg_id, &new, state.clone())?;
         for l in &added {
-            if intent.depth + 1 < MAX_EXPAND_DEPTH && is_list(&*resolver, &l.url) {
-                nested.push(l.id);
+            let (depth, pages) = if next_pages.contains(&l.url) {
+                (intent.depth, intent.pages + 1)
+            } else {
+                (intent.depth + 1, 0)
+            };
+            if depth < MAX_EXPAND_DEPTH && pages < MAX_LIST_PAGES && is_list(&*resolver, &l.url) {
+                nested.push((l.id, depth, pages));
             }
         }
         events.push(Event::LinksAdded {
@@ -2312,12 +2330,13 @@ fn apply_expansion(
     inner.bus.emit(Event::LinksRemoved {
         links: vec![list.id],
     });
-    for id in nested {
+    for (id, depth, pages) in nested {
         spawn_expand(
             inner,
             id,
             ExpandIntent {
-                depth: intent.depth + 1,
+                depth,
+                pages,
                 ..intent.clone()
             },
         );

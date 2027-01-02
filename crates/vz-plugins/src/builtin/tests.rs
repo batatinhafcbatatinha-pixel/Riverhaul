@@ -840,3 +840,290 @@ fn datanodes_sends_page_sitekey_to_captcha_services() {
         other => panic!("{other:?}"),
     }
 }
+
+/// Página do Instagram com os dados dentro, como o site manda.
+fn instagram_page(data: &str) -> String {
+    format!(
+        r#"<script>"csrf_token":"c" "LSD",[],{{"token":"l"}} "dtsg":{{"token":"d"}} "profile_id":"77"</script>
+           <script type="application/json" data-sjs>{{"require":[{{"result":{{"data":{data}}}}}]}}</script>"#
+    )
+}
+
+const IG_PHOTO: &str = r#"{"code":"AAA","media_type":1,"taken_at":1796675472,
+    "image_versions2":{"candidates":[{"url":"https://cdn.ig/a.jpg?oe=1"},{"url":"https://cdn.ig/a-menor.jpg"}]}}"#;
+const IG_ALBUM: &str = r#"{"code":"BBB","media_type":8,"taken_at":1796675472,
+    "image_versions2":{"candidates":[{"url":"https://cdn.ig/capa.jpg"}]},
+    "carousel_media":[
+      {"media_type":1,"image_versions2":{"candidates":[
+        {"url":"https://cdn.ig/b1-menor.jpg","width":320,"height":320},
+        {"url":"https://cdn.ig/b1.jpg","width":1080,"height":1080}]}},
+      {"media_type":2,"image_versions2":{"candidates":[{"url":"https://cdn.ig/b2.jpg"}]},
+       "video_versions":[{"type":101,"url":"https://cdn.ig/b2.mp4?x=1"}]}]}"#;
+
+fn instagram_reel(title: &str) -> String {
+    format!(
+        r#"{{"edges":[{{"node":{{"id":"highlight:5","title":"{title}","items":[{}]}}}}],
+            "page_info":{{"has_next_page":false}}}}"#,
+        IG_PHOTO.replace("AAA", "SSS").replace("a.jpg", "s.jpg")
+    )
+}
+
+/// `(pacote, nome, url)` de cada item.
+fn instagram_items(p: &JsPlugin, url: &str) -> Vec<(String, String, String)> {
+    assert!(p.expands(url), "{url}");
+    let items = p.expand_blocking(&link(url)).unwrap();
+    items
+        .into_iter()
+        .map(|i| (i.package.unwrap(), i.name.unwrap(), i.url))
+        .collect()
+}
+
+fn owned(list: &[(&str, &str, &str)]) -> Vec<(String, String, String)> {
+    list.iter()
+        .map(|(a, b, c)| (a.to_string(), b.to_string(), c.to_string()))
+        .collect()
+}
+
+#[test]
+fn instagram_public_profile_without_account() {
+    const SITE: &str = "https://www.instagram.com";
+    let profile = |private: bool, more: bool| {
+        instagram_page(&format!(
+            r#"{{"xig_user_by_username":{{"is_private":{private},
+                "polaris_ordered_timeline_connection":{{
+                  "edges":[{{"node":{{"code":"AAA"}}}},{{"node":{{"code":"BBB"}}}}],
+                  "page_info":{{"has_next_page":{more},"end_cursor":"x"}}}},
+                "lox_highlights_connection":{{"edges":[{{"node":{{"id":"5","title":"Viagem"}}}}],
+                  "page_info":{{"has_next_page":false}}}}}}}}"#
+        ))
+    };
+    let empty = r#"{"xdt_api__v1__feed__reels_media__connection":{"edges":[]}}"#;
+    let post = |media: &str| {
+        instagram_page(&format!(
+            r#"{{"xig_polaris_media":{{"if_not_gated_logged_out":{media}}}}}"#
+        ))
+    };
+    let reel = instagram_page(&format!(
+        r#"{{"xdt_api__v1__feed__reels_media__connection":{}}}"#,
+        instagram_reel("Viagem")
+    ));
+    let p = plugin(
+        "instagram.js",
+        Fake::default()
+            .page(&format!("{SITE}/ana.b/"), 200, &profile(false, true))
+            .page(
+                &format!("{SITE}/vazio/"),
+                200,
+                &profile(false, true).replace(r#""id":"5""#, r#""id":"6""#),
+            )
+            .page(
+                &format!("{SITE}/stories/highlights/6/"),
+                200,
+                &instagram_page(empty),
+            )
+            .page(&format!("{SITE}/fechado/"), 200, &profile(true, false))
+            .page(&format!("{SITE}/ninguem/"), 200, "<title>Instagram</title>")
+            .redirect(
+                &format!("{SITE}/barrado/"),
+                &format!("{SITE}/accounts/login/?next=x"),
+                "",
+            )
+            .page(&format!("{SITE}/p/AAA/"), 200, &post(IG_PHOTO))
+            .page(&format!("{SITE}/p/BBB/"), 200, &post(IG_ALBUM))
+            .page(&format!("{SITE}/stories/highlights/5/"), 200, &reel),
+    );
+
+    let section = |rest: &str| format!("{SITE}/ana.b/#riverhaul={rest}");
+    assert_eq!(
+        instagram_items(&p, "https://instagram.com/Ana.B?igsh=abc"),
+        owned(&[
+            (
+                "ana.b - Feed",
+                "2026-12-07 AAA.jpg",
+                "https://cdn.ig/a.jpg?oe=1"
+            ),
+            (
+                "ana.b - Feed",
+                "2026-12-07 BBB 1.jpg",
+                "https://cdn.ig/b1.jpg"
+            ),
+            (
+                "ana.b - Feed",
+                "2026-12-07 BBB 2.mp4",
+                "https://cdn.ig/b2.mp4?x=1"
+            ),
+            ("ana.b - Feed", "Feed", &section("feed&pular=2")),
+            ("ana.b - Destaques", "Destaques", &section("destaques")),
+            ("ana.b - Stories", "Stories", &section("stories")),
+            (
+                "ana.b - Fotos marcadas",
+                "Fotos marcadas",
+                &section("marcadas")
+            ),
+        ])
+    );
+    assert_eq!(
+        instagram_items(&p, &section("destaques")),
+        owned(&[(
+            "ana.b - Viagem",
+            "2026-12-07 SSS.jpg",
+            "https://cdn.ig/s.jpg?oe=1"
+        )])
+    );
+
+    let error = |url: &str| p.expand_blocking(&link(url)).unwrap_err().to_string();
+    for rest in ["feed&pular=2", "stories", "marcadas"] {
+        assert!(error(&section(rest)).contains("salve a conta"), "{rest}");
+    }
+    let empty = error(&format!("{SITE}/vazio/#riverhaul=destaques"));
+    assert!(empty.contains("salve a conta"), "{empty}");
+    assert!(error(&format!("{SITE}/fechado/")).contains("privado"));
+    assert!(error(&format!("{SITE}/ninguem/")).contains("não encontrado"));
+    assert!(error(&format!("{SITE}/barrado/")).contains("pediu login"));
+    assert!(error(&format!("{SITE}/explore/")).contains("não é de um perfil"));
+    // Posts e reels continuam com o yt-dlp.
+    assert!(!p.accepts(&format!("{SITE}/reel/AAA/")));
+    assert!(!p.accepts(&format!("{SITE}/p/AAA/")));
+}
+
+#[test]
+fn instagram_profile_with_account_reads_every_section() {
+    const SITE: &str = "https://www.instagram.com";
+    let dir = tempfile::tempdir().unwrap();
+    let mut vault = vz_vault::Vault::open(dir.path(), Some("teste")).unwrap();
+    vault.data.accounts.push(vz_vault::Account {
+        domain: "instagram.com".into(),
+        cookie: "sessionid=1".into(),
+        premium: false,
+        expires: 0,
+        checked_at: 0,
+        valid: None,
+        traffic_left: None,
+        note: None,
+    });
+    let album_stub = r#"{"code":"BBB","media_type":8,"product_type":"carousel_container"}"#;
+    let tagged = IG_PHOTO
+        .replace("AAA", "TTT")
+        .replace("a.jpg", "t.jpg")
+        .replacen('{', r#"{"user":{"username":"bia"},"#, 1);
+    let lists = format!(
+        r#"{{"data":{{
+            "xdt_api__v1__feed__user_timeline_graphql_connection":{{
+                "edges":[{{"node":{IG_PHOTO}}},{{"node":{album_stub}}}],
+                "page_info":{{"has_next_page":true,"end_cursor":"c=1"}}}},
+            "xdt_api__v1__usertags__user_id__feed_connection":{{
+                "edges":[{{"node":{tagged}}}],"page_info":{{"has_next_page":false}}}},
+            "xdt_api__v1__feed__reels_media__connection":{}}}}}"#,
+        instagram_reel("Viagem")
+    );
+    let singles = format!(
+        r#"for (;;);{{"data":{{
+            "highlights":{{"edges":[{{"node":{{"id":"highlight:5","title":"Viagem"}}}}],
+                "page_info":{{"has_next_page":false}}}},
+            "xdt_api__v1__media__shortcode__web_info":{{"items":[{IG_ALBUM}]}}}}}}"#
+    );
+    let http = Fake::default()
+        .page(&format!("{SITE}/ana/"), 200, &instagram_page("{}"))
+        .page(
+            &format!("{SITE}/velha/"),
+            200,
+            &(instagram_page("{}") + r#""queryName":"PolarisLoggedOutDesktop""#),
+        )
+        .post(&format!("{SITE}/graphql/query"), 200, &[], &lists)
+        .post(&format!("{SITE}/api/graphql"), 200, &[], &singles);
+    let seen = http.seen.clone();
+    let env = env_with(http);
+    *env.vault.lock().unwrap() = Some(vault);
+    let src = SOURCES
+        .iter()
+        .find(|(f, _)| *f == "instagram.js")
+        .unwrap()
+        .1;
+    let p = JsPlugin::load("instagram.js", src, env).unwrap().builtin();
+
+    let more = format!("{SITE}/ana/#riverhaul=feed&depois=c%3D1");
+    let feed = [
+        (
+            "ana - Feed",
+            "2026-12-07 AAA.jpg",
+            "https://cdn.ig/a.jpg?oe=1",
+        ),
+        (
+            "ana - Feed",
+            "2026-12-07 BBB 1.jpg",
+            "https://cdn.ig/b1.jpg",
+        ),
+        (
+            "ana - Feed",
+            "2026-12-07 BBB 2.mp4",
+            "https://cdn.ig/b2.mp4?x=1",
+        ),
+    ];
+    let mut all = feed.to_vec();
+    all.extend([
+        ("ana - Feed", "Feed", more.as_str()),
+        (
+            "ana - Stories",
+            "2026-12-07 SSS.jpg",
+            "https://cdn.ig/s.jpg?oe=1",
+        ),
+        (
+            "ana - Viagem",
+            "2026-12-07 SSS.jpg",
+            "https://cdn.ig/s.jpg?oe=1",
+        ),
+        (
+            "ana - Fotos marcadas",
+            "2026-12-07 bia TTT.jpg",
+            "https://cdn.ig/t.jpg?oe=1",
+        ),
+    ]);
+    assert_eq!(instagram_items(&p, &format!("{SITE}/ana/")), owned(&all));
+    // A continuação começa no cursor e para quando ele se repete.
+    assert_eq!(instagram_items(&p, &more), owned(&feed));
+    let sent = seen.lock().unwrap();
+    let body =
+        |r: &crate::http::Request| String::from_utf8(r.body.clone().unwrap_or_default()).unwrap();
+    assert!(sent
+        .iter()
+        .any(|r| body(r).contains("%22after%22%3A%22c%3D1%22")));
+    drop(sent);
+
+    let expired = p.expand_blocking(&link(&format!("{SITE}/velha/")));
+    assert!(expired.unwrap_err().to_string().contains("entre de novo"));
+}
+
+/// Quando o Instagram troca o id da consulta, o novo sai dos scripts do site.
+#[test]
+fn instagram_finds_a_renewed_query_id() {
+    let src = SOURCES
+        .iter()
+        .find(|(f, _)| *f == "instagram.js")
+        .unwrap()
+        .1;
+    let src = src.replace(
+        "export async function expand(link, ctx) {",
+        "export async function expand(link, ctx) {\n  return probe(ctx);\n}\nfunction probe(ctx) {\n\
+         const s = { ctx, requests: 0, ms: 0, text: ctx.http.get(SITE + '/ana/').text };\n\
+         const d = discover(s, QUERIES.feed);\n\
+         return ['https://x/' + d.id + '/' + d.flags.join(',')];\n}\nasync function unused(link, ctx) {",
+    );
+    let js = "https://static.cdninstagram.com/rsrc.php/v4/a.js?_nc_x=1";
+    let http = Fake::default()
+        .page(
+            "https://www.instagram.com/ana/",
+            200,
+            &format!(r#"<link rel="preload" href="{js}&amp;b=2" as="script">"#),
+        )
+        .page(
+            &format!("{js}&b=2"),
+            200,
+            r#"__d("PolarisProfilePostsTabContentQuery_connection_instagramRelayOperation",[],(function(t,n,r,o,a,i){a.exports="123"}),null);
+__d("PolarisProfilePostsTabContentQuery_connection.graphql",["PolarisProfilePostsTabContentQuery_connection_instagramRelayOperation","PolarisA.relayprovider","PolarisB.relayprovider","PolarisA.relayprovider"],(function(){}),null);"#,
+        );
+    let p = JsPlugin::load("instagram.js", &src, env_with(http)).unwrap();
+    let items = p
+        .expand_blocking(&link("https://www.instagram.com/ana/"))
+        .unwrap();
+    assert_eq!(items[0].url, "https://x/123/PolarisA,PolarisB");
+}

@@ -102,7 +102,9 @@ export async function expand(link, ctx) {
 
 Também pode devolver só um array de URLs. Os itens vão para o Coletor ou para
 a fila, como o link original iria. Itens que também são listas são expandidos
-de novo, até 3 níveis. Se o usuário escolheu um nome de pacote ao colar, os
+de novo, até 3 níveis. Uma lista paginada que não cabe numa chamada pode
+terminar com um item `{ url, next: true }`: é a continuação da mesma lista, e
+não conta como nível (até 1000 páginas). Se o usuário escolheu um nome de pacote ao colar, os
 itens ficam nele.
 
 ## O objeto `ctx`

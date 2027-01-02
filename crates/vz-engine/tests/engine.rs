@@ -852,6 +852,43 @@ async fn list_expands_into_package_and_downloads() {
     );
 }
 
+/// Uma lista paginada vai além do limite de listas aninhadas, e todas as
+/// páginas caem no mesmo pacote.
+#[tokio::test(flavor = "multi_thread")]
+async fn paged_list_is_read_to_the_end_into_one_package() {
+    const PAGED: &str = r#"
+export const manifest = {
+  id: "paginas", version: "1", domains: ["127.0.0.1"],
+  listPatterns: ["http://127\\.0\\.0\\.1:\\d+/pagina/\\d+"],
+};
+export async function expand(link, ctx) {
+  const [base, n] = link.url.split("/pagina/");
+  const page = Number(n);
+  const items = [{ url: `${base}/10/${page}.bin`, name: `${page}.bin`, package: "Fotos" }];
+  if (page < 6) items.push({ url: `${base}/pagina/${page + 1}`, package: "Fotos", next: true });
+  return { items };
+}
+"#;
+    let base = server().await;
+    let dir = tempfile::tempdir().unwrap();
+    let pdir = dir.path().join("plugins");
+    std::fs::create_dir_all(&pdir).unwrap();
+    std::fs::write(pdir.join("paginas.js"), PAGED).unwrap();
+    let e = engine(dir.path(), |_| {});
+    e.enable_plugins_with(&pdir, plugin_env()).unwrap();
+
+    e.add_links(&[format!("{base}/pagina/1")], None, false)
+        .unwrap();
+    wait_until("seis arquivos", || {
+        let views = e.snapshot().unwrap();
+        views.len() == 6 && views.iter().all(|v| v.link.state == LinkState::Collected)
+    })
+    .await;
+    let pkgs = e.packages().unwrap();
+    assert_eq!(pkgs.len(), 1, "{pkgs:?}");
+    assert_eq!(pkgs[0].name, "Fotos");
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn captcha_keys_are_saved_in_the_vault() {
     let dir = tempfile::tempdir().unwrap();

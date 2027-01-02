@@ -8,7 +8,7 @@ Gerenciador de downloads para Windows, escrito em **Rust** com interface em **Sl
 
 - Várias conexões por arquivo, retomada e limite de velocidade global, por horário ou por download.
 - Coletor de links: área de transferência, arrastar e soltar, `.txt`, `.crawljob`, `.dlc` e Click'n'Load.
-- 36 plugins de sites em JavaScript, e dá para [criar os seus](PLUGINS.md).
+- 37 plugins de sites em JavaScript, e dá para [criar os seus](PLUGINS.md).
 - Vídeos com yt-dlp e FFmpeg, inclusive playlists do YouTube.
 - Conferência de hash, Windows Defender, quarentena e extração automática.
 - Contas e senhas num cofre criptografado.
@@ -19,7 +19,8 @@ Gerenciador de downloads para Windows, escrito em **Rust** com interface em **Sl
 | Site | O que baixa |
 |---|---|
 | YouTube | Vídeos e playlists |
-| Instagram, Facebook, TikTok, X, Vimeo e outros | Vídeos |
+| Instagram | Um perfil inteiro, com um pacote para o feed, os stories, cada destaque e as fotos marcadas; sem conta salva, os 12 posts mais recentes e, em alguns perfis, os destaques. Vídeos de um post |
+| Facebook, TikTok, X, Vimeo e outros | Vídeos |
 | Reddit | Fotos e galerias; vídeos pedem uma conta salva |
 | Pinterest, Tumblr | Fotos e vídeos de um post |
 | GitHub | Todos os arquivos do último release, ou do release do link |

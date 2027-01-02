@@ -354,6 +354,8 @@ enum ExpandItem {
         package: Option<String>,
         password: Option<String>,
         hash: Option<HashOut>,
+        #[serde(default)]
+        next: bool,
     },
 }
 
@@ -576,6 +578,7 @@ impl JsPlugin {
                     package,
                     password,
                     hash,
+                    next,
                 } => Expanded {
                     url,
                     name: name.filter(|n| !n.trim().is_empty()),
@@ -583,6 +586,7 @@ impl JsPlugin {
                     package,
                     password: clean(password),
                     hash: hash.map(HashOut::into_checksum),
+                    next,
                 },
             };
             if !(e.url.starts_with("http://") || e.url.starts_with("https://")) {

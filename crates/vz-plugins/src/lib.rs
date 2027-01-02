@@ -58,6 +58,9 @@ pub struct Expanded {
     pub password: Option<String>,
     /// Hash informado pela lista (conferido depois do download).
     pub hash: Option<Checksum>,
+    /// O link é a continuação desta mesma lista (próxima página), não uma
+    /// lista dentro dela.
+    pub next: bool,
 }
 
 /// Situação da conta informada pelo próprio site (`account` do plugin).
